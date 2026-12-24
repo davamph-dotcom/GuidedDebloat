@@ -176,6 +176,7 @@ fun AppearanceStep(vm: MainViewModel) {
             }
         }
         SuiteAppsCard(vm)
+        SuiteUpdateCard { }
         InfoCard()
         LogCard(vm)
         Spacer(Modifier.height(8.dp))

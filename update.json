@@ -1,0 +1,10 @@
+{
+  "package": "com.example.guideddebloat",
+  "versionCode": 60,
+  "versionName": "7.7.3",
+  "apkUrl": "https://github.com/davamph-dotcom/GuidedDebloat/releases/latest/download/GuidedDebloat.apk",
+  "sha256": "8a216ca24e99a4d4f45e9da687f3bb25e00dbcad696f6cbbd5c7d2e3fa542b83",
+  "sizeBytes": 41261518,
+  "changelog": "Ultima Release pubblicata: v7.7.3. La versione con Aggiornamenti OTA si installa una volta a mano; le successive arriveranno da qui dopo la pubblicazione dell'asset Release.",
+  "available": true
+}
