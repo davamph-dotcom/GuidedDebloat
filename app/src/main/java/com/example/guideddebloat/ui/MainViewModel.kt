@@ -17,6 +17,7 @@ import com.example.guideddebloat.ui.theme.BackgroundStyle
 import com.example.guideddebloat.ui.theme.ThemeMode
 import com.example.guideddebloat.vpn.AdBlockFilters
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -47,6 +48,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissCrashLog() {
         com.example.guideddebloat.CrashLog.clear(getApplication()); crashLog = null
     }
+    var scanning by mutableStateOf(false); private set
+    var scanProgress by mutableFloatStateOf(0f); private set
+    private var scanJob: Job? = null
     var running by mutableStateOf(false)
     var progress by mutableFloatStateOf(0f)
     val logs = mutableStateListOf<String>()
@@ -95,15 +99,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun visible(): List<InstalledPkg> {
         val q = searchQuery.trim().lowercase()
-        return packages.filter {
-            (catFilter == null || it.entry.category == catFilter) &&
+        val filtered = packages.filter {
+            (catFilter == null ||
+                if (catFilter == Category.ADWARE) it.adware.hasSignal
+                else it.entry.category == catFilter) &&
                 (safetyFilter == null || it.entry.safety == safetyFilter) &&
                 (q.isBlank() || q in it.label.lowercase() || q in it.entry.id.lowercase() ||
-                    q in it.entry.brand.lowercase() || q in it.entry.description.lowercase())
+                    q in it.entry.brand.lowercase() || q in it.entry.description.lowercase() ||
+                    q in it.adware.level.label.lowercase() ||
+                    it.adware.sdkNames.any { s -> q in s.lowercase() } ||
+                    it.adware.reasons.any { r -> q in r.lowercase() })
         }
+        return if (catFilter == Category.ADWARE)
+            filtered.sortedWith(compareByDescending<InstalledPkg> { it.adware.score }.thenBy { it.label.lowercase() })
+        else filtered
     }
 
-    fun countFor(category: Category): Int = packages.count { it.entry.category == category }
+    fun countFor(category: Category): Int =
+        if (category == Category.ADWARE) packages.count { it.adware.hasSignal }
+        else packages.count { it.entry.category == category }
     fun countFor(safety: Safety): Int = packages.count { it.entry.safety == safety }
 
     fun updatePalette(value: AppPalette) {
@@ -129,7 +143,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun adviceFor(pkg: InstalledPkg): PackageAdvice = PackageAdvisor.analyze(pkg, device.brand)
     fun smartSelect() {
-        val chosen = visible().filter { adviceFor(it).verdict == AdviceVerdict.RECOMMENDED }
+        // Mai selezione automatica: app installate da Davide, probabile
+        // adware, app disattivate o suite. Solo preinstallate consigliate.
+        val chosen = visible().filter {
+            adviceFor(it).verdict == AdviceVerdict.RECOMMENDED && it.isPreinstalled &&
+                it.enabled && it.adware.level != AdwareLevel.PROBABLE && !it.adware.suiteWhitelisted
+        }
         selected = chosen.map { it.entry.id }.toSet()
         message = "Selezione intelligente: ${chosen.size} pacchetti consigliati, esclusi quelli delicati o incerti"
     }
@@ -192,14 +211,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun toggle(id: String) { selected = if (id in selected) selected - id else selected + id }
-    fun selectVisible() { selected = selected + visible().map { it.entry.id } }
+    fun selectVisible() {
+        val eligible = visible().filter {
+            it.isPreinstalled && it.enabled && it.adware.level != AdwareLevel.PROBABLE
+        }
+        selected = selected + eligible.map { it.entry.id }
+        message = "Selezionate ${eligible.size} preinstallate visibili; app installate da te e probabile adware vanno scelte una per una"
+    }
     fun clearSelection() { selected = emptySet() }
 
-    fun scan() = viewModelScope.launch {
+    fun cancelScan() { scanJob?.cancel(); scanning = false; message = "Scansione annullata" }
+
+    fun scan() {
+        scanJob?.cancel()
+        scanJob = viewModelScope.launch {
+        scanning = true; scanProgress = 0f
         runCatching {
             val entries = repo.load()
             dbSize = entries.size
-            val result = repo.scan(entries)
+            val result = repo.scan(entries) { done, total ->
+                scanProgress = if (total > 0) done.toFloat() / total else 0f
+            }
             packages = result.packages
             scanStats = result.stats
             selected = selected.intersect(packages.map { it.entry.id }.toSet())
@@ -209,7 +241,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     "corrispondenzeDB=${result.stats.databaseMatches} mostrati=${packages.size} " +
                     "giochi=${result.stats.games} (preinstallati=${result.stats.preinstalledGames}, " +
                     "utente=${result.stats.userGames}, fuoriDB=${result.stats.gamesOutsideDatabase}, " +
-                    "disattivati=${result.stats.disabledGames})",
+                    "disattivati=${result.stats.disabledGames}) " +
+                    "adware: probabile=${result.stats.adwareProbable} " +
+                    "pubblicità=${result.stats.adwareAds} daControllare=${result.stats.adwareCheck} " +
+                    "giochiConSegnali=${result.stats.adwareGames} " +
+                    "(criteri: SDK ads noti, overlay/accessibilità/notifiche/admin, " +
+                    "installa-pacchetti, origine installazione, app nascosta)",
             )
             // Confronto di visibilità: se Shizuku è pronto, pm list packages
             // deve vedere un numero simile a PackageManager (QUERY_ALL_PACKAGES
@@ -227,8 +264,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (translateDescriptions) translateVisibleDescriptions()
         }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
             message = "Errore scansione: ${it.message}"
             com.example.guideddebloat.AppLog.error("Scansione", "Errore: ${it.message}")
+        }
+        scanning = false
         }
     }
 

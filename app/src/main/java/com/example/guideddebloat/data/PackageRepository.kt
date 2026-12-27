@@ -5,6 +5,8 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -58,7 +60,10 @@ class PackageRepository(private val ctx: Context) {
     suspend fun installed(entries: List<PkgEntry>): List<InstalledPkg> = scan(entries).packages
 
     @Suppress("DEPRECATION")
-    suspend fun scan(entries: List<PkgEntry>): ScanResult = withContext(Dispatchers.Default) {
+    suspend fun scan(
+        entries: List<PkgEntry>,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): ScanResult = withContext(Dispatchers.Default) {
         val pm = ctx.packageManager
         val map = entries.associateBy { it.id }
         val apps = if (Build.VERSION.SDK_INT >= 33) {
@@ -69,64 +74,86 @@ class PackageRepository(private val ctx: Context) {
             pm.getInstalledApplications(PackageManager.GET_META_DATA)
         }.filter { (it.flags and ApplicationInfo.FLAG_INSTALLED) != 0 }
 
+        val adwareScanner = AdwareScanner(ctx)
         var databaseMatches = 0
         var disabledGames = 0
         val out = mutableListOf<InstalledPkg>()
 
-        for (info in apps) {
+        for ((index, info) in apps.withIndex()) {
+            currentCoroutineContext().ensureActive()
+            if (index % 10 == 0 || index == apps.lastIndex) onProgress(index + 1, apps.size)
             val label = runCatching { pm.getApplicationLabel(info).toString() }
                 .getOrDefault(info.packageName)
             val signals = gameSignals(info, label)
             val isGame = signals.isNotEmpty()
+            // Analisi pubblicità/adware su TUTTE le app installate (sistema e
+            // utente), non solo database/giochi. Errori per-app non bloccano.
+            val adware = runCatching { adwareScanner.assess(info, label, isGame) }
+                .getOrDefault(AdwareAssessment())
             if (!info.enabled) {
                 if (isGame) disabledGames++
-                continue
+                if (!adware.hasSignal) continue
+                // App disattivata ma con segnali: mostrata solo in Pubblicità/Adware.
             }
+            val preinstalled = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0 ||
+                (info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
             val dbEntry = map[info.packageName]
-            if (dbEntry != null) {
-                databaseMatches++
-                // Se il telefono dichiara che è un gioco, la categoria Giochi
-                // vince sulla classificazione testuale del database.
-                val entry = if (isGame && dbEntry.category != Category.GAMES)
-                    dbEntry.copy(category = Category.GAMES) else dbEntry
-                out += InstalledPkg(
-                    entry, label,
-                    isSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
-                    isUpdatedSystem = (info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0,
-                    isGame = isGame || entry.category == Category.GAMES,
-                    gameSignals = signals,
-                )
-            } else if (isGame && info.packageName != ctx.packageName) {
-                val preinstalled = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0 ||
-                    (info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
-                // I segnali solo euristici (nome pacchetto/etichetta) devono
-                // avere un'icona avviabile, per non elencare servizi interni.
-                val strong = signals.any { !it.startsWith("nome") }
-                if (!strong && pm.getLaunchIntentForPackage(info.packageName) == null) continue
-                out += InstalledPkg(
-                    PkgEntry(
-                        id = info.packageName,
-                        brand = brandOf(info.packageName, "").takeIf { it != "Altro" }
-                            ?: if (preinstalled) "Preinstallata" else "Installata da te",
-                        category = Category.GAMES,
-                        // Preinstallato: rimozione per utente 0 normalmente
-                        // sicura e ripristinabile. Installato dall'utente:
-                        // prudenza, può contenere progressi/dati di gioco.
-                        safety = if (preinstalled) Safety.RECOMMENDED else Safety.CAUTION,
-                        description = if (preinstalled)
-                            "Gioco preinstallato rilevato sul telefono, assente dal database. " +
-                                "Rimozione per l'utente corrente, ripristinabile dalla cronologia."
-                        else
-                            "Gioco installato da te rilevato sul telefono, assente dal database. " +
-                                "Valuta progressi e dati salvati prima di rimuoverlo.",
-                        inDatabase = false,
-                    ),
-                    label,
-                    isSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
-                    isUpdatedSystem = (info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0,
-                    isGame = true,
-                    gameSignals = signals,
-                )
+            when {
+                dbEntry != null && info.enabled -> {
+                    databaseMatches++
+                    val entry = if (isGame && dbEntry.category != Category.GAMES)
+                        dbEntry.copy(category = Category.GAMES) else dbEntry
+                    out += InstalledPkg(
+                        entry, label,
+                        isSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
+                        isUpdatedSystem = (info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0,
+                        isGame = isGame || entry.category == Category.GAMES,
+                        gameSignals = signals, adware = adware, enabled = info.enabled,
+                    )
+                }
+                info.packageName == ctx.packageName -> Unit
+                isGame && info.enabled -> {
+                    val strong = signals.any { !it.startsWith("nome") }
+                    if (!strong && pm.getLaunchIntentForPackage(info.packageName) == null && !adware.hasSignal) continue
+                    out += InstalledPkg(
+                        PkgEntry(
+                            id = info.packageName,
+                            brand = brandOf(info.packageName, "").takeIf { it != "Altro" }
+                                ?: if (preinstalled) "Preinstallata" else "Installata da te",
+                            category = Category.GAMES,
+                            safety = if (preinstalled) Safety.RECOMMENDED else Safety.CAUTION,
+                            description = if (preinstalled)
+                                "Gioco preinstallato rilevato sul telefono, assente dal database. " +
+                                    "Rimozione per l'utente corrente, ripristinabile dalla cronologia."
+                            else
+                                "Gioco installato da te rilevato sul telefono, assente dal database. " +
+                                    "Valuta progressi e dati salvati prima di rimuoverlo.",
+                            inDatabase = false,
+                        ),
+                        label,
+                        isSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
+                        isUpdatedSystem = (info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0,
+                        isGame = true, gameSignals = signals, adware = adware, enabled = info.enabled,
+                    )
+                }
+                adware.hasSignal -> {
+                    out += InstalledPkg(
+                        PkgEntry(
+                            id = info.packageName,
+                            brand = brandOf(info.packageName, "").takeIf { it != "Altro" }
+                                ?: if (preinstalled) "Preinstallata" else "Installata da te",
+                            category = Category.ADWARE,
+                            safety = Safety.CAUTION,
+                            description = "Rilevata dall'analisi locale pubblicità/adware, assente dal database. " +
+                                "Controlla i motivi prima di decidere: un SDK pubblicitario da solo non è malware.",
+                            inDatabase = false,
+                        ),
+                        label,
+                        isSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
+                        isUpdatedSystem = (info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0,
+                        isGame = isGame, gameSignals = signals, adware = adware, enabled = info.enabled,
+                    )
+                }
             }
         }
 
@@ -136,6 +163,7 @@ class PackageRepository(private val ctx: Context) {
                 .thenBy { it.label.lowercase() }
         )
         val games = sorted.filter { it.isGame || it.entry.category == Category.GAMES }
+        val flagged = sorted.filter { it.adware.hasSignal }
         ScanResult(
             sorted,
             ScanStats(
@@ -146,6 +174,10 @@ class PackageRepository(private val ctx: Context) {
                 userGames = games.count { !it.isPreinstalled },
                 gamesOutsideDatabase = games.count { !it.entry.inDatabase },
                 disabledGames = disabledGames,
+                adwareProbable = flagged.count { it.adware.level == AdwareLevel.PROBABLE },
+                adwareAds = flagged.count { it.adware.level == AdwareLevel.ADS },
+                adwareCheck = flagged.count { it.adware.level == AdwareLevel.CHECK },
+                adwareGames = flagged.count { it.isGame },
             ),
         )
     }

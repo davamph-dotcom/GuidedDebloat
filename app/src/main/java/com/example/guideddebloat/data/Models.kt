@@ -3,7 +3,7 @@ package com.example.guideddebloat.data
 enum class Safety(val label: String) { SAFE("Safe"), RECOMMENDED("Recommended"), CAUTION("Caution") }
 
 enum class Category(val label: String) {
-    GAMES("Giochi"), TELEMETRY("Telemetria"), INSTALLER("Installer partner"),
+    GAMES("Giochi"), ADWARE("Pubblicità / Adware"), TELEMETRY("Telemetria"), INSTALLER("Installer partner"),
     OEM("App OEM"), CARRIER("Operatori"), GOOGLE("Google"), META("Meta"), OTHER("Altro")
 }
 
@@ -24,6 +24,8 @@ data class InstalledPkg(
     val isUpdatedSystem: Boolean = false,
     val isGame: Boolean = false,
     val gameSignals: List<String> = emptyList(),
+    val adware: AdwareAssessment = AdwareAssessment(),
+    val enabled: Boolean = true,
 ) {
     val isPreinstalled: Boolean get() = isSystem || isUpdatedSystem
 }
@@ -37,6 +39,10 @@ data class ScanStats(
     val gamesOutsideDatabase: Int = 0,
     val disabledGames: Int = 0,
     val shizukuPackages: Int? = null,
+    val adwareProbable: Int = 0,
+    val adwareAds: Int = 0,
+    val adwareCheck: Int = 0,
+    val adwareGames: Int = 0,
 )
 
 data class ScanResult(val packages: List<InstalledPkg>, val stats: ScanStats)

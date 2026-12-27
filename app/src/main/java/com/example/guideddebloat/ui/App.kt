@@ -640,6 +640,7 @@ fun StatusStep(vm: MainViewModel, s: State) {
 }
 
 // ---------------- Step 2 ----------------
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ScanStep(vm: MainViewModel, goRun: () -> Unit) {
     val list = vm.visible()
@@ -671,8 +672,17 @@ fun ScanStep(vm: MainViewModel, goRun: () -> Unit) {
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { vm.updateDb() }) { Text("Aggiorna DB") }
-                    OutlinedButton(onClick = { vm.scan() }) { Text("Riscansiona") }
+                    Button(onClick = { vm.updateDb() }) { Text("Aggiorna DB", maxLines = 1, softWrap = false) }
+                    if (vm.scanning) {
+                        OutlinedButton(onClick = { vm.cancelScan() }) { Text("Annulla scansione", maxLines = 1, softWrap = false) }
+                    } else {
+                        OutlinedButton(onClick = { vm.scan() }) { Text("Riscansiona", maxLines = 1, softWrap = false) }
+                    }
+                }
+                if (vm.scanning) {
+                    LinearProgressIndicator(progress = { vm.scanProgress }, modifier = Modifier.fillMaxWidth())
+                    Text("Analizzo tutte le app installate (database, giochi, pubblicità/adware)… ${(vm.scanProgress * 100).toInt()}%",
+                        style = MaterialTheme.typography.bodySmall)
                 }
                 OutlinedTextField(
                     vm.searchQuery, { vm.searchQuery = it }, Modifier.fillMaxWidth(),
@@ -706,6 +716,34 @@ fun ScanStep(vm: MainViewModel, goRun: () -> Unit) {
                                 "quelli installati da te non vengono mai selezionati automaticamente.",
                             style = MaterialTheme.typography.bodySmall,
                         )
+                    }
+                }
+                Card(
+                    Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Pubblicità / Adware", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Probabile adware: ${vm.scanStats.adwareProbable} · " +
+                                "Contiene pubblicità: ${vm.scanStats.adwareAds} · " +
+                                "Da controllare: ${vm.scanStats.adwareCheck} · " +
+                                "giochi con segnali: ${vm.scanStats.adwareGames}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            "Analisi locale su tutte le app: SDK pubblicitari noti, overlay, accessibilità, " +
+                                "notifiche, amministratore dispositivo, installazione di altre app, origine " +
+                                "di installazione e app nascoste. Un SDK pubblicitario da solo non significa " +
+                                "malware: molti giochi legittimi hanno pubblicità. Tocca la categoria " +
+                                "Pubblicità / Adware per vedere i motivi app per app, in ordine di rischio. " +
+                                "Niente viene selezionato automaticamente: app installate da te e probabile " +
+                                "adware si scelgono una per una. La suite di Davide è esclusa.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        OutlinedButton(onClick = { vm.catFilter = Category.ADWARE }) {
+                            Text("Mostra Pubblicità / Adware", maxLines = 1, softWrap = false)
+                        }
                     }
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -788,6 +826,20 @@ fun ScanStep(vm: MainViewModel, goRun: () -> Unit) {
                                     " · gioco: ${p.gameSignals.joinToString()}" else "",
                             fontSize = 11.sp,
                         )
+                        if (p.adware.hasSignal) {
+                            Text(
+                                "${p.adware.level.label} · punteggio ${p.adware.score}" +
+                                    if (p.adware.sdkNames.isNotEmpty()) " · ${p.adware.sdkNames.joinToString()}" else "",
+                                fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                color = when (p.adware.level) {
+                                    AdwareLevel.PROBABLE -> Color(0xFFC62828)
+                                    AdwareLevel.ADS -> Color(0xFFF9A825)
+                                    else -> Color(0xFF6A1B9A)
+                                },
+                            )
+                            Text(p.adware.reasons.take(3).joinToString(" · "), fontSize = 11.sp)
+                        }
+                        if (!p.enabled) Text("App attualmente disattivata", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         val advice = vm.adviceFor(p)
                         Text(
                             "Analisi: ${advice.verdict.label} · fiducia ${advice.confidence}%",
@@ -806,15 +858,69 @@ fun ScanStep(vm: MainViewModel, goRun: () -> Unit) {
     }
     inspected?.let { pkg ->
         val advice = vm.adviceFor(pkg)
+        val ctx = LocalContext.current
+        fun open(intent: Intent) { runCatching { ctx.startActivity(intent) }
+            .onFailure { vm.message = "Impostazioni non disponibili su questo telefono" } }
         AlertDialog(
             onDismissRequest = { inspected = null },
             title = { Text(pkg.label) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text(pkg.entry.id, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-                    Text("Verdetto: ${advice.verdict.label} · fiducia ${advice.confidence}%", fontWeight = FontWeight.Bold)
+                    Text(
+                        (if (pkg.isPreinstalled) "Preinstallata" else "Installata da te") +
+                            if (pkg.isGame) " · gioco" else "",
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (pkg.adware.hasSignal || pkg.adware.suiteWhitelisted) {
+                        Text("Pubblicità / Adware: ${pkg.adware.level.label} · punteggio ${pkg.adware.score}",
+                            fontWeight = FontWeight.Bold)
+                        pkg.adware.reasons.forEach { Text("• $it") }
+                        Text("Un SDK pubblicitario da solo non significa malware/adware.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("Verdetto rimozione: ${advice.verdict.label} · fiducia ${advice.confidence}%", fontWeight = FontWeight.Bold)
                     advice.reasons.forEach { Text("• $it") }
                     Text(vm.descriptionFor(pkg.entry).ifBlank { "Nessuna descrizione." })
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = {
+                            open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${pkg.entry.id}")))
+                        }) { Text("Impostazioni app", maxLines = 1, softWrap = false) }
+                        if (!pkg.isPreinstalled) {
+                            OutlinedButton(onClick = {
+                                open(Intent(Intent.ACTION_DELETE, Uri.parse("package:${pkg.entry.id}")))
+                            }) { Text("Disinstalla", maxLines = 1, softWrap = false) }
+                        } else {
+                            OutlinedButton(onClick = {
+                                if (pkg.entry.id !in vm.selected) vm.toggle(pkg.entry.id)
+                                vm.message = "Selezionata manualmente: rimozione/disattivazione via Shizuku da Esecuzione"
+                                inspected = null
+                            }) { Text("Seleziona per Shizuku", maxLines = 1, softWrap = false) }
+                        }
+                        if (pkg.adware.overlay) {
+                            OutlinedButton(onClick = {
+                                open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${pkg.entry.id}")))
+                            }) { Text("Overlay", maxLines = 1, softWrap = false) }
+                        }
+                        if (pkg.adware.accessibility) {
+                            OutlinedButton(onClick = { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) {
+                                Text("Accessibilità", maxLines = 1, softWrap = false)
+                            }
+                        }
+                        if (pkg.adware.notificationListener) {
+                            OutlinedButton(onClick = { open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) {
+                                Text("Notifiche", maxLines = 1, softWrap = false)
+                            }
+                        }
+                        if (pkg.adware.deviceAdmin) {
+                            OutlinedButton(onClick = { open(Intent(Settings.ACTION_SECURITY_SETTINGS)) }) {
+                                Text("Admin dispositivo", maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = { TextButton(onClick = { inspected = null }) { Text("Chiudi") } },
