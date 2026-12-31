@@ -19,8 +19,8 @@ android {
         applicationId = "com.example.guideddebloat"
         minSdk = 26
         targetSdk = 35
-        versionCode = 62
-        versionName = "7.7.5"
+        versionCode = 64
+        versionName = "7.8.1"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     signingConfigs {
@@ -59,4 +59,5 @@ dependencies {
     implementation("com.google.mlkit:translate:17.0.3")
     implementation("com.google.zxing:core:3.5.3")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    testImplementation("junit:junit:4.13.2")
 }

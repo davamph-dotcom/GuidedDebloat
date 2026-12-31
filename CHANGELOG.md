@@ -1,5 +1,17 @@
 # Changelog
 
+## [7.8.1] - 2026-12-31
+
+- Nuova icona launcher della suite (artwork glossy navy approvato: telefono, scudo con spunta e scopa luminosa), integrata come icona adattiva a tutto campo; simbolo interamente visibile con maschere tonda, squircle e quadrata.
+- Solo icona: nessuna funzione cambiata (debloat Shizuku/ADB, scansione pubblicità/adware, trasferimenti e TV Box invariati), stessa firma, aggiornamento diretto con dati conservati.
+
+## [7.8.0] - 2026-12-31
+
+- Animazioni interfaccia SuiteMotion (stessa taratura approvata della suite): preset Morbido / Fluido (predefinito) / Vivace e interruttore "Animazioni interfaccia" in Aspetto, scala animazioni di sistema rispettata.
+- Barra sezioni con indicatore a pillola che scorre e si assesta a molla, transizioni tra sezioni/sotto-schede Debloat/Aspetto, pressione a molla su pulsanti, chip, icone e ingranaggio Aspetto, card Aspetto a espansione a molla, pre-riscaldamento anti-laggata al primo tocco.
+- Sfondo Cerchi ridisegnato in Canvas (niente blur ricalcolato a ogni frame); sfondo e transizioni in pausa durante scansione, debloat e trasferimento. Righe delle liste pacchetti/adware e progresso operazioni volutamente senza animazioni, per non disturbare selezione, fluidità e leggibilità.
+- Nessuna funzione cambiata: debloat Shizuku/ADB, scansione pubblicità/adware, trasferimenti e TV Box invariati.
+
 ## [7.7.5] - 2026-12-27
 
 - Rilevamento pubblicità/adware su tutte le app installate (sistema e utente, giochi inclusi): nuova categoria "Pubblicità / Adware" con livelli Probabile adware / Contiene pubblicità / Da controllare, punteggio e motivi leggibili per app.

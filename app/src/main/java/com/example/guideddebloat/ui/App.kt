@@ -167,7 +167,7 @@ fun App(vm: MainViewModel) {
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                SuiteTextButton(onClick = {
                     AppLog.info("Back", "Uscita confermata (critico=$critical)")
                     showExit = false
                     if (transferRunning) LocalTransfer.cancelDownload()
@@ -175,7 +175,7 @@ fun App(vm: MainViewModel) {
                 }) { Text("Esci") }
             },
             dismissButton = {
-                TextButton(onClick = {
+                SuiteTextButton(onClick = {
                     AppLog.info("Back", "Uscita annullata")
                     showExit = false
                 }) { Text("Annulla") }
@@ -183,16 +183,28 @@ fun App(vm: MainViewModel) {
         )
     }
 
+    // SuiteMotion: preset/toggle da Aspetto, scala animazioni di sistema
+    // rispettata, token pre-riscaldati dopo il primo frame stabile.
+    val systemAnimations = rememberSystemAnimationsEnabled()
+    val motionOn = vm.motionEnabled && systemAnimations
     // Colore di contenuto esplicito: senza, il testo fuori dalle card
     // sparisce sugli sfondi scuri.
-    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+    CompositionLocalProvider(
+        LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+        LocalSuiteMotionEnabled provides motionOn,
+        LocalSuiteMotionStyle provides vm.motionStyle,
+    ) {
+    SuiteMotionWarmUp()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxHeight < 480.dp || maxWidth < 340.dp
         // Sfondo suite sempre dietro, mai intercetta i tocchi. Animazione
-        // in pausa in finestra piccola e durante debloat/trasferimento.
+        // in pausa in finestra piccola, con animazioni interfaccia spente
+        // e durante scansione/debloat/trasferimento: mai competere con
+        // operazioni e progresso.
         AppBackground(
             vm.background, dark,
-            animate = vm.animatedBackground && !vm.running && !transferRunning && !compact,
+            animate = vm.animatedBackground && motionOn && !vm.running &&
+                !vm.scanning && !transferRunning && !compact,
         )
         val gearVisible = !compact && !showAppearance
         var bottomBarHeightPx by remember { mutableStateOf(0) }
@@ -227,7 +239,7 @@ fun App(vm: MainViewModel) {
                         },
                         navigationIcon = {
                             if (showAppearance) {
-                                IconButton(onClick = {
+                                SuiteIconButton(onClick = {
                                     AppLog.info("Back", "Aspetto chiuso con Indietro -> ${tabNames[appearanceFrom]}")
                                     showAppearance = false
                                     tab = appearanceFrom
@@ -257,33 +269,29 @@ fun App(vm: MainViewModel) {
                 if (!showAppearance) Column(
                     Modifier.onSizeChanged { bottomBarHeightPx = it.height }
                 ) {
-                    NavigationBar(
-                        containerColor = if (vm.glassMode) (if (dark) Color.Black.copy(alpha = 0.48f) else Color.White.copy(alpha = 0.68f))
-                        else MaterialTheme.colorScheme.surfaceContainer,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ) {
-                        listOf("Home" to Icons.Filled.Home, "Debloat" to Icons.Filled.Search,
-                            "File" to Icons.Filled.Folder, "Dati" to Icons.Filled.Upload,
-                            "Utility" to Icons.Filled.Build)
-                            .forEachIndexed { i, (l, ic) ->
-                                NavigationBarItem(
-                                    selected = tab == i,
-                                    onClick = {
-                                        if (tab != i) AppLog.info("Nav", "${tabNames[tab]} -> $l")
-                                        tab = i
-                                    },
-                                    icon = { Icon(ic, l) },
-                                    label = { Text(l, fontSize = 11.sp, maxLines = 1, softWrap = false) },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                        indicatorColor = MaterialTheme.colorScheme.primary,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    ),
-                                )
+                    // SuiteMotion: indicatore pillola che scorre, si
+                    // allunga e si assesta a molla tra le cinque sezioni;
+                    // etichette intere, icone e ordine invariati.
+                    SuiteTabBar(
+                        items = listOf(0, 1, 2, 3, 4),
+                        selected = tab,
+                        label = { tabNames[it] },
+                        icon = {
+                            when (it) {
+                                1 -> Icons.Filled.Search
+                                2 -> Icons.Filled.Folder
+                                3 -> Icons.Filled.Upload
+                                4 -> Icons.Filled.Build
+                                else -> Icons.Filled.Home
                             }
-                    }
+                        },
+                        onSelect = { i ->
+                            if (tab != i) AppLog.info("Nav", "${tabNames[tab]} -> ${tabNames[i]}")
+                            tab = i
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.navigationBars),
+                    )
                 }
             },
         ) { pad ->
@@ -292,6 +300,20 @@ fun App(vm: MainViewModel) {
             // navigazione, visibile dietro/intorno all'ingranaggio overlay;
             // solo padding trasparente di fine scroll nelle liste (108dp).
             Box(Modifier.padding(pad).fillMaxSize()) {
+              // Transizione SuiteMotion tra sezioni, sotto-schede Debloat
+              // e Aspetto; ferma durante scansione/debloat/trasferimento,
+              // dove progresso e liste devono restare fermi e chiari.
+              CompositionLocalProvider(
+                LocalSuiteMotionEnabled provides
+                    (motionOn && !vm.running && !vm.scanning && !transferRunning),
+              ) {
+                SuiteScreenTransition(
+                    screenKey = when {
+                        showAppearance -> 99
+                        tab == 1 -> 10 + debloatStep
+                        else -> tab * 10
+                    },
+                ) {
                 when {
                     showAppearance -> AppearanceStep(vm)
                     tab == 0 -> Column(
@@ -318,7 +340,7 @@ fun App(vm: MainViewModel) {
                                     Text(title, style = MaterialTheme.typography.titleLarge,
                                         fontWeight = FontWeight.Bold)
                                     Text(description, style = MaterialTheme.typography.bodySmall)
-                                    Button(onClick = { tab = target }, Modifier.fillMaxWidth()) {
+                                    SuiteButton(onClick = { tab = target }, Modifier.fillMaxWidth()) {
                                         Text("Apri $title")
                                     }
                                 }
@@ -332,9 +354,9 @@ fun App(vm: MainViewModel) {
                             listOf("Stato", "Scansione", "Esecuzione", "Cronologia")
                                 .forEachIndexed { i, label ->
                                     if (debloatStep == i) {
-                                        Button(onClick = { debloatStep = i }) { Text(label) }
+                                        SuiteButton(onClick = { debloatStep = i }) { Text(label) }
                                     } else {
-                                        OutlinedButton(onClick = { debloatStep = i }) { Text(label) }
+                                        SuiteOutlinedButton(onClick = { debloatStep = i }) { Text(label) }
                                     }
                                 }
                         }
@@ -408,11 +430,11 @@ fun App(vm: MainViewModel) {
                                             style = MaterialTheme.typography.bodySmall)
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedButton(onClick = { UsbTransfer.refreshDevices(ctx) },
+                                        SuiteOutlinedButton(onClick = { UsbTransfer.refreshDevices(ctx) },
                                             Modifier.weight(1f)) {
                                             Text("Cerca USB", maxLines = 1, softWrap = false)
                                         }
-                                        Button(onClick = { UsbTransfer.importFromFirstDevice(ctx) },
+                                        SuiteButton(onClick = { UsbTransfer.importFromFirstDevice(ctx) },
                                             Modifier.weight(1f), enabled = !usbRunning) {
                                             Text(if (usbRunning) "Importazione…" else "Importa via cavo",
                                                 maxLines = 1, softWrap = false)
@@ -448,6 +470,8 @@ fun App(vm: MainViewModel) {
                         UtilityStep(vm, section = "utility", goFile = { tab = 2 }) { tab = 1; debloatStep = 1 }
                     }
                 }
+                }
+              }
             }
         }
         // Ingranaggio flottante Aspetto (specifica definitiva suite,
@@ -464,6 +488,9 @@ fun App(vm: MainViewModel) {
             val gearSurface = lerp(accent, scheme.surfaceContainerHighest, 0.22f)
                 .copy(alpha = 0.90f)
             val bottomBarDp = with(density) { bottomBarHeightPx.toDp() }
+            val gearInteraction = remember {
+                androidx.compose.foundation.interaction.MutableInteractionSource()
+            }
             Surface(
                 onClick = {
                     appearanceFrom = tab
@@ -473,7 +500,10 @@ fun App(vm: MainViewModel) {
                 modifier = Modifier.align(Alignment.BottomEnd)
                     .padding(WindowInsets.systemBars.asPaddingValues())
                     .padding(end = 18.dp, bottom = bottomBarDp + 24.dp)
-                    .size(64.dp),
+                    .size(64.dp)
+                    // SuiteMotion: pressione a molla, posizione invariata.
+                    .suitePressScale(gearInteraction, small = true),
+                interactionSource = gearInteraction,
                 shape = RoundedCornerShape(22.dp),
                 color = gearSurface,
                 contentColor = if (gearSurface.luminance() > 0.45f)
@@ -504,14 +534,14 @@ fun App(vm: MainViewModel) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                SuiteTextButton(onClick = {
                     val clipboard = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("GuidedDebloat crash log", log))
                     vm.message = "Registro copiato: incollalo in chat per farlo analizzare"
                     vm.dismissCrashLog()
                 }) { Text("Copia registro") }
             },
-            dismissButton = { TextButton(onClick = { vm.dismissCrashLog() }) { Text("Chiudi") } },
+            dismissButton = { SuiteTextButton(onClick = { vm.dismissCrashLog() }) { Text("Chiudi") } },
         )
     }
 
@@ -524,8 +554,8 @@ fun App(vm: MainViewModel) {
                 Text("${if (vm.disableOnly) "Disabiliterai" else "Rimuoverai (utente 0)"} ${vm.selected.size} pacchetti." +
                     if (cautions > 0) "\n\n⚠ $cautions di livello CAUTION: possono causare malfunzionamenti o bootloop." else "")
             },
-            confirmButton = { TextButton(onClick = { confirm = false; vm.runBatch() }) { Text("Procedi") } },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Annulla") } },
+            confirmButton = { SuiteTextButton(onClick = { confirm = false; vm.runBatch() }) { Text("Procedi") } },
+            dismissButton = { SuiteTextButton(onClick = { confirm = false }) { Text("Annulla") } },
         )
     }
 }
@@ -575,19 +605,19 @@ fun StatusStep(vm: MainViewModel, s: State) {
             Spacer(Modifier.width(8.dp)); Text(text, fontWeight = FontWeight.Bold)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { ShizukuManager.refresh() }) { Text("Verifica") }
+            SuiteButton(onClick = { ShizukuManager.refresh() }) { Text("Verifica") }
             if (s == State.NO_PERMISSION)
-                Button(onClick = {
+                SuiteButton(onClick = {
                     if (!ShizukuManager.requestPermission())
                         vm.message = "Permesso non richiedibile: abilitalo dall'app Shizuku"
                 }) { Text("Richiedi permesso") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = {
+            SuiteOutlinedButton(onClick = {
                 ctx.packageManager.getLaunchIntentForPackage(ShizukuManager.SHIZUKU_PKG)
                     ?.let { ctx.startActivity(it) } ?: run { vm.message = "Shizuku non installato" }
             }) { Text("Apri Shizuku") }
-            OutlinedButton(onClick = {
+            SuiteOutlinedButton(onClick = {
                 runCatching {
                     ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -600,17 +630,17 @@ fun StatusStep(vm: MainViewModel, s: State) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Shizuku non è installato", style = MaterialTheme.typography.titleLarge)
                     Text("È necessario per il debloat senza root. Scaricalo e installalo, poi torna qui: ti guido io nei passaggi successivi.")
-                    Button(onClick = { vm.downloadShizukuFromGitHub() }, enabled = !vm.downloadingShizuku,
+                    SuiteButton(onClick = { vm.downloadShizukuFromGitHub() }, enabled = !vm.downloadingShizuku,
                         modifier = Modifier.fillMaxWidth()) {
                         Text(if (vm.downloadingShizuku) "Download in corso…" else "Scarica Shizuku da GitHub (APK)")
                     }
-                    OutlinedButton(onClick = {
+                    SuiteOutlinedButton(onClick = {
                         runCatching {
                             ctx.startActivity(Intent(Intent.ACTION_VIEW,
                                 android.net.Uri.parse("https://github.com/RikkaApps/Shizuku/releases/latest")))
                         }.onFailure { vm.message = "Impossibile aprire GitHub" }
                     }, modifier = Modifier.fillMaxWidth()) { Text("Apri release GitHub") }
-                    OutlinedButton(onClick = {
+                    SuiteOutlinedButton(onClick = {
                         runCatching {
                             ctx.startActivity(Intent(Intent.ACTION_VIEW,
                                 android.net.Uri.parse("market://details?id=moe.shizuku.privileged.api")))
@@ -672,11 +702,11 @@ fun ScanStep(vm: MainViewModel, goRun: () -> Unit) {
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { vm.updateDb() }) { Text("Aggiorna DB", maxLines = 1, softWrap = false) }
+                    SuiteButton(onClick = { vm.updateDb() }) { Text("Aggiorna DB", maxLines = 1, softWrap = false) }
                     if (vm.scanning) {
-                        OutlinedButton(onClick = { vm.cancelScan() }) { Text("Annulla scansione", maxLines = 1, softWrap = false) }
+                        SuiteOutlinedButton(onClick = { vm.cancelScan() }) { Text("Annulla scansione", maxLines = 1, softWrap = false) }
                     } else {
-                        OutlinedButton(onClick = { vm.scan() }) { Text("Riscansiona", maxLines = 1, softWrap = false) }
+                        SuiteOutlinedButton(onClick = { vm.scan() }) { Text("Riscansiona", maxLines = 1, softWrap = false) }
                     }
                 }
                 if (vm.scanning) {
@@ -690,7 +720,7 @@ fun ScanStep(vm: MainViewModel, goRun: () -> Unit) {
                     singleLine = true,
                     trailingIcon = {
                         if (vm.searchQuery.isNotBlank())
-                            IconButton(onClick = { vm.searchQuery = "" }) {
+                            SuiteIconButton(onClick = { vm.searchQuery = "" }) {
                                 Icon(Icons.Filled.Close, "Cancella ricerca")
                             }
                     },
@@ -741,28 +771,28 @@ fun ScanStep(vm: MainViewModel, goRun: () -> Unit) {
                                 "adware si scelgono una per una. La suite di Davide è esclusa.",
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        OutlinedButton(onClick = { vm.catFilter = Category.ADWARE }) {
+                        SuiteOutlinedButton(onClick = { vm.catFilter = Category.ADWARE }) {
                             Text("Mostra Pubblicità / Adware", maxLines = 1, softWrap = false)
                         }
                     }
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     item {
-                        FilterChip(vm.catFilter == null, { vm.catFilter = null },
+                        SuiteFilterChip(vm.catFilter == null, { vm.catFilter = null },
                             { Text("Tutte (${vm.packages.size})") })
                     }
                     items(Category.entries) { c ->
-                        FilterChip(vm.catFilter == c, { vm.catFilter = if (vm.catFilter == c) null else c },
+                        SuiteFilterChip(vm.catFilter == c, { vm.catFilter = if (vm.catFilter == c) null else c },
                             { Text("${c.label} (${vm.countFor(c)})") })
                     }
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(Safety.entries) { s ->
-                        FilterChip(vm.safetyFilter == s, { vm.safetyFilter = if (vm.safetyFilter == s) null else s },
+                        SuiteFilterChip(vm.safetyFilter == s, { vm.safetyFilter = if (vm.safetyFilter == s) null else s },
                             { Text("${s.label} (${vm.countFor(s)})") })
                     }
                 }
-                Button(onClick = { vm.smartSelect() }, modifier = Modifier.fillMaxWidth()) {
+                SuiteButton(onClick = { vm.smartSelect() }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Filled.AutoAwesome, null); Spacer(Modifier.width(8.dp))
                     Text("Selezione intelligente prudente")
                 }
@@ -772,10 +802,10 @@ fun ScanStep(vm: MainViewModel, goRun: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { vm.selectVisible() }) { Text("Seleziona visibili") }
-                    OutlinedButton(onClick = { vm.clearSelection() }) { Text("Nessuno") }
+                    SuiteOutlinedButton(onClick = { vm.selectVisible() }) { Text("Seleziona visibili") }
+                    SuiteOutlinedButton(onClick = { vm.clearSelection() }) { Text("Nessuno") }
                 }
-                Button(onClick = goRun, enabled = vm.selected.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                SuiteButton(onClick = goRun, enabled = vm.selected.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
                     Text("Continua (${vm.selected.size} selezionati)")
                 }
                 Text("${list.size} pacchetti mostrati", style = MaterialTheme.typography.bodySmall)
@@ -851,7 +881,7 @@ fun ScanStep(vm: MainViewModel, goRun: () -> Unit) {
                             },
                         )
                     }
-                    IconButton(onClick = { inspected = p }) { Icon(Icons.Filled.Info, "Analisi pacchetto") }
+                    SuiteIconButton(onClick = { inspected = p }) { Icon(Icons.Filled.Info, "Analisi pacchetto") }
                 }
             }
         }
@@ -886,44 +916,44 @@ fun ScanStep(vm: MainViewModel, goRun: () -> Unit) {
                     advice.reasons.forEach { Text("• $it") }
                     Text(vm.descriptionFor(pkg.entry).ifBlank { "Nessuna descrizione." })
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(onClick = {
+                        SuiteOutlinedButton(onClick = {
                             open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${pkg.entry.id}")))
                         }) { Text("Impostazioni app", maxLines = 1, softWrap = false) }
                         if (!pkg.isPreinstalled) {
-                            OutlinedButton(onClick = {
+                            SuiteOutlinedButton(onClick = {
                                 open(Intent(Intent.ACTION_DELETE, Uri.parse("package:${pkg.entry.id}")))
                             }) { Text("Disinstalla", maxLines = 1, softWrap = false) }
                         } else {
-                            OutlinedButton(onClick = {
+                            SuiteOutlinedButton(onClick = {
                                 if (pkg.entry.id !in vm.selected) vm.toggle(pkg.entry.id)
                                 vm.message = "Selezionata manualmente: rimozione/disattivazione via Shizuku da Esecuzione"
                                 inspected = null
                             }) { Text("Seleziona per Shizuku", maxLines = 1, softWrap = false) }
                         }
                         if (pkg.adware.overlay) {
-                            OutlinedButton(onClick = {
+                            SuiteOutlinedButton(onClick = {
                                 open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${pkg.entry.id}")))
                             }) { Text("Overlay", maxLines = 1, softWrap = false) }
                         }
                         if (pkg.adware.accessibility) {
-                            OutlinedButton(onClick = { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) {
+                            SuiteOutlinedButton(onClick = { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) {
                                 Text("Accessibilità", maxLines = 1, softWrap = false)
                             }
                         }
                         if (pkg.adware.notificationListener) {
-                            OutlinedButton(onClick = { open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) {
+                            SuiteOutlinedButton(onClick = { open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) {
                                 Text("Notifiche", maxLines = 1, softWrap = false)
                             }
                         }
                         if (pkg.adware.deviceAdmin) {
-                            OutlinedButton(onClick = { open(Intent(Settings.ACTION_SECURITY_SETTINGS)) }) {
+                            SuiteOutlinedButton(onClick = { open(Intent(Settings.ACTION_SECURITY_SETTINGS)) }) {
                                 Text("Admin dispositivo", maxLines = 1, softWrap = false)
                             }
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { inspected = null }) { Text("Chiudi") } },
+            confirmButton = { SuiteTextButton(onClick = { inspected = null }) { Text("Chiudi") } },
         )
     }
 }
@@ -941,7 +971,7 @@ fun RunStep(vm: MainViewModel, s: State, onStart: () -> Unit) {
             Spacer(Modifier.width(8.dp)); Text("Solo disabilita (invece di rimuovere)")
         }
         ExpressiveProgress(vm.progress, if (vm.running) "Esecuzione in corso…" else null)
-        Button(onClick = onStart, enabled = s == State.READY && vm.selected.isNotEmpty() && !vm.running,
+        SuiteButton(onClick = onStart, enabled = s == State.READY && vm.selected.isNotEmpty() && !vm.running,
             modifier = Modifier.fillMaxWidth()) {
             Text(if (s == State.READY) "Avvia" else "Shizuku non pronto (vedi Step 1)")
         }
@@ -973,7 +1003,7 @@ fun HistoryStep(vm: MainViewModel, s: State) {
                             if (h.restored) " · ripristinato" else "", fontSize = 12.sp)
                     }
                     if (!h.restored)
-                        Button(onClick = { vm.restore(h) }, enabled = s == State.READY) { Text("Ripristina") }
+                        SuiteButton(onClick = { vm.restore(h) }, enabled = s == State.READY) { Text("Ripristina") }
                 }
             }
         }
@@ -1112,7 +1142,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                                 "Debug USB ${if (info.adb) "sì" else "no"}",
                             style = MaterialTheme.typography.bodySmall)
                     }
-                    Button(onClick = {
+                    SuiteButton(onClick = {
                         goFile()
                         UsbTransfer.refreshDevices(ctx)
                         if (!usbRunning) UsbTransfer.importFromFirstDevice(ctx)
@@ -1229,7 +1259,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                 }
                 if (transferMode == "ricevi") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
+                    SuiteButton(onClick = {
                         val options = GmsBarcodeScannerOptions.Builder()
                             .setBarcodeFormats(Barcode.FORMAT_QR_CODE).enableAutoZoom().build()
                         GmsBarcodeScanning.getClient(ctx, options).startScan()
@@ -1240,7 +1270,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                             }
                             .addOnFailureListener { vm.message = "Scansione QR fallita: ${it.message}" }
                     }, Modifier.weight(1f)) { Text("Inquadra QR") }
-                    OutlinedButton(onClick = {
+                    SuiteOutlinedButton(onClick = {
                         LanDiscovery.clearSuppression("ricerca manuale")
                         lanSearchRequested = LanDiscovery.listen(reason = "ricerca manuale")
                     }, Modifier.weight(1f), enabled = !lanSearching && !transferBusy) {
@@ -1252,7 +1282,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                         style = MaterialTheme.typography.bodySmall)
                 }
                 foundPhones.forEach { phone ->
-                    OutlinedButton(onClick = {
+                    SuiteOutlinedButton(onClick = {
                         LanDiscovery.markConnected(phone)
                         LocalTransfer.downloadInApp(ctx, phone.url)
                     }, Modifier.fillMaxWidth(), enabled = !transferBusy) {
@@ -1274,14 +1304,14 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                                 "sulla stessa rete Wi-Fi locale. Vuoi collegarti e avviare il trasferimento?")
                         },
                         confirmButton = {
-                            Button(onClick = {
+                            SuiteButton(onClick = {
                                 LanDiscovery.markConnected(detectedPhone)
                                 vm.message = "Collegamento a ${detectedPhone.name} sulla stessa rete…"
                                 LocalTransfer.downloadInApp(ctx, detectedPhone.url, useWifiDirect = false)
                             }) { Text("Collegati") }
                         },
                         dismissButton = {
-                            TextButton(onClick = { LanDiscovery.dismiss(detectedPhone) }) {
+                            SuiteTextButton(onClick = { LanDiscovery.dismiss(detectedPhone) }) {
                                 Text("Non ora")
                             }
                         },
@@ -1296,7 +1326,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text("Non è stato rilevato un telefono con GuidedDebloat " +
                                     "sulla stessa rete Wi-Fi locale. Puoi usare una di queste alternative:")
-                                OutlinedButton(onClick = {
+                                SuiteOutlinedButton(onClick = {
                                     showNoPhoneDialog = false
                                     val permission = if (android.os.Build.VERSION.SDK_INT >= 33)
                                         android.Manifest.permission.NEARBY_WIFI_DEVICES
@@ -1310,12 +1340,12 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                                         vm.message = "Ricerca Wi-Fi Direct avviata: sull'altro telefono tocca Crea gruppo (mittente)"
                                     }
                                 }, Modifier.fillMaxWidth()) { Text("Usa Wi-Fi Direct") }
-                                OutlinedButton(onClick = {
+                                SuiteOutlinedButton(onClick = {
                                     showNoPhoneDialog = false
                                     vm.message = "Hotspot temporaneo: sull'altro telefono tocca Invia, " +
                                         "poi qui inquadra prima il QR 1 hotspot e poi il QR 2 trasferimento"
                                 }, Modifier.fillMaxWidth()) { Text("Usa hotspot temporaneo") }
-                                OutlinedButton(onClick = {
+                                SuiteOutlinedButton(onClick = {
                                     showNoPhoneDialog = false
                                     LanDiscovery.clearSuppression("ricerca manuale da popup")
                                     lanSearchRequested = LanDiscovery.listen(reason = "ricerca manuale da popup")
@@ -1323,7 +1353,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                             }
                         },
                         confirmButton = {
-                            TextButton(onClick = { showNoPhoneDialog = false }) { Text("Chiudi") }
+                            SuiteTextButton(onClick = { showNoPhoneDialog = false }) { Text("Chiudi") }
                         },
                     )
                 }
@@ -1384,15 +1414,15 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                         fontWeight = FontWeight.Bold)
                     ExpressiveProgress(commonProgress, commonProgressLabel)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { LocalTransfer.cancelDownload() }, Modifier.weight(1f)) {
+                        SuiteOutlinedButton(onClick = { LocalTransfer.cancelDownload() }, Modifier.weight(1f)) {
                             Text("✖ Interrompi")
                         }
-                        Button(onClick = { LocalTransfer.restartDownload(ctx) }, Modifier.weight(1f)) {
+                        SuiteButton(onClick = { LocalTransfer.restartDownload(ctx) }, Modifier.weight(1f)) {
                             Text("↻ Riavvia connessione")
                         }
                     }
                     if (commonProgressLabel?.startsWith("✖") == true) {
-                        TextButton(onClick = { com.example.guideddebloat.transfer.WifiJoiner.openWifiPanel(ctx) }) {
+                        SuiteTextButton(onClick = { com.example.guideddebloat.transfer.WifiJoiner.openWifiPanel(ctx) }) {
                             Text("Apri impostazioni Wi-Fi (collegamento manuale)")
                         }
                     }
@@ -1406,14 +1436,14 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                         MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     WifiBand.entries.forEach { band ->
-                        FilterChip(selected = wifiBand == band, onClick = { wifiBand = band },
+                        SuiteFilterChip(selected = wifiBand == band, onClick = { wifiBand = band },
                             label = { Text(band.label) })
                     }
                 }
                 Text("Automatica lascia scegliere ad Android la banda migliore; 5 GHz è più veloce a breve distanza, 2,4 GHz più stabile e compatibile.",
                     style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
+                    SuiteOutlinedButton(onClick = {
                         val permission = if (android.os.Build.VERSION.SDK_INT >= 33)
                             android.Manifest.permission.NEARBY_WIFI_DEVICES else android.Manifest.permission.ACCESS_FINE_LOCATION
                         if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, permission) !=
@@ -1422,7 +1452,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                             vm.message = "Concedi il permesso dispositivi Wi-Fi vicini, poi tocca di nuovo Crea gruppo"
                         } else { LocalHotspot.start(ctx) }
                     }, Modifier.weight(1f)) { Text("Crea hotspot temporaneo") }
-                    OutlinedButton(onClick = {
+                    SuiteOutlinedButton(onClick = {
                         val permission = if (android.os.Build.VERSION.SDK_INT >= 33)
                             android.Manifest.permission.NEARBY_WIFI_DEVICES else android.Manifest.permission.ACCESS_FINE_LOCATION
                         if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, permission) !=
@@ -1432,7 +1462,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                         } else { WifiDirect.init(ctx); WifiDirect.discover() }
                     }, Modifier.weight(1f)) { Text("Cerca telefoni vicini") }
                 }
-                OutlinedButton(onClick = {
+                SuiteOutlinedButton(onClick = {
                     val permission = if (android.os.Build.VERSION.SDK_INT >= 33)
                         android.Manifest.permission.NEARBY_WIFI_DEVICES else android.Manifest.permission.ACCESS_FINE_LOCATION
                     if (androidx.core.content.ContextCompat.checkSelfPermission(ctx, permission) !=
@@ -1447,31 +1477,31 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                     Text(it, style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
-                OutlinedButton(onClick = {
+                SuiteOutlinedButton(onClick = {
                     LocalTransfer.cancelDownload(true); WifiDirect.disconnect(); WifiDirect.unregister(ctx); LocalHotspot.stop()
                     com.example.guideddebloat.transfer.WifiJoiner.release()
                     vm.message = "Connessione Wi-Fi chiusa"
                 }, Modifier.fillMaxWidth()) { Text("Chiudi connessione Wi-Fi Direct / hotspot") }
                 wifiPeers.forEach { peer ->
-                    OutlinedButton(onClick = { WifiDirect.connect(peer, wifiBand) }, Modifier.fillMaxWidth()) {
+                    SuiteOutlinedButton(onClick = { WifiDirect.connect(peer, wifiBand) }, Modifier.fillMaxWidth()) {
                         Text("Collega a ${peer.deviceName}")
                     }
                 }
                 if (transferMode == "invia") {
                     Text("2 · Scegli cosa inviare (mostra QR)", style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
+                        SuiteButton(onClick = {
                             if (android.os.Build.VERSION.SDK_INT >= 33) mediaPermission.launch(arrayOf(
                                 android.Manifest.permission.READ_MEDIA_IMAGES,
                                 android.Manifest.permission.READ_MEDIA_VIDEO))
                             else mediaPermission.launch(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE))
                         }, Modifier.weight(1f)) { Text("Foto e video") }
-                        Button(onClick = { contactsPermission.launch(android.Manifest.permission.READ_CONTACTS) },
+                        SuiteButton(onClick = { contactsPermission.launch(android.Manifest.permission.READ_CONTACTS) },
                             Modifier.weight(1f)) { Text("Contatti") }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { showApps = true }, Modifier.weight(1f)) { Text("Applicazioni") }
-                        OutlinedButton(onClick = {
+                        SuiteButton(onClick = { showApps = true }, Modifier.weight(1f)) { Text("Applicazioni") }
+                        SuiteOutlinedButton(onClick = {
                             runCatching { filePicker.launch(arrayOf("*/*")) }
                                 .onFailure { vm.message = "Impossibile aprire il selettore documenti: ${it.message}" }
                         }, Modifier.weight(1f)) { Text("Documenti") }
@@ -1487,7 +1517,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                 Text("Cavo USB", fontWeight = FontWeight.Bold)
                 Text("Sezione autonoma nella scheda File: importa da sola via cavo, oppure aggiungi il cavo a questa sessione Wi-Fi per il turbo senza interromperla. Sull'altro telefono scegli «Trasferimento file» (MTP).",
                     style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = { UsbTransfer.importFromFirstDevice(ctx) }, Modifier.fillMaxWidth()) {
+                SuiteOutlinedButton(onClick = { UsbTransfer.importFromFirstDevice(ctx) }, Modifier.fillMaxWidth()) {
                     Text("Importa via cavo USB (MTP)")
                 }
                 Text("Turbo Wi-Fi + USB", fontWeight = FontWeight.Bold)
@@ -1496,7 +1526,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                     else "Quando il Wi-Fi sarà collegato comparirà il pulsante «Velocizza con cavo USB». Nel frattempo il cavo funziona anche da solo dalla scheda File.",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Button(onClick = { UsbTransfer.importFromFirstDevice(ctx) }, Modifier.fillMaxWidth()) {
+                SuiteButton(onClick = { UsbTransfer.importFromFirstDevice(ctx) }, Modifier.fillMaxWidth()) {
                     Text("Velocizza con cavo USB", maxLines = 1, softWrap = false)
                 }
                 usbStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -1519,7 +1549,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                     val doneCount = installChecks.count {
                         it.status == LocalTransfer.InstallStatus.DONE
                     }
-                    OutlinedButton(onClick = { LocalTransfer.showInstallDialog() },
+                    SuiteOutlinedButton(onClick = { LocalTransfer.showInstallDialog() },
                         Modifier.fillMaxWidth()) {
                         Text("Checklist installazioni: $doneCount/${installChecks.size} installate")
                     }
@@ -1552,7 +1582,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                             }
                         },
                         confirmButton = {
-                            Button(onClick = { LocalTransfer.dismissInstallDialog() }) {
+                            SuiteButton(onClick = { LocalTransfer.dismissInstallDialog() }) {
                                 Text("Chiudi")
                             }
                         },
@@ -1583,19 +1613,19 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                 },
                 confirmButton = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
+                        SuiteButton(onClick = {
                             showMedia = false
                             val files = summary?.photos.orEmpty()
                             if (files.isEmpty()) vm.message = "Nessuna foto trovata"
                             else if (LocalTransfer.startSend(ctx, files) == null) vm.message = "Nessuna rete Wi-Fi rilevata"
                         }, Modifier.fillMaxWidth()) { Text("Invia tutte le foto") }
-                        Button(onClick = {
+                        SuiteButton(onClick = {
                             showMedia = false
                             val files = summary?.videos.orEmpty()
                             if (files.isEmpty()) vm.message = "Nessun video trovato"
                             else if (LocalTransfer.startSend(ctx, files) == null) vm.message = "Nessuna rete Wi-Fi rilevata"
                         }, Modifier.fillMaxWidth()) { Text("Invia tutti i video") }
-                        Button(onClick = {
+                        SuiteButton(onClick = {
                             showMedia = false
                             val files = summary?.let { it.photos + it.videos }.orEmpty()
                             if (files.isEmpty()) vm.message = "Nessun elemento trovato"
@@ -1603,7 +1633,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                         }, Modifier.fillMaxWidth()) { Text("Invia foto + video") }
                     }
                 },
-                dismissButton = { TextButton(onClick = { showMedia = false }) { Text("Annulla") } },
+                dismissButton = { SuiteTextButton(onClick = { showMedia = false }) { Text("Annulla") } },
             )
         }
         if (showApps) {
@@ -1628,7 +1658,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                                     if (app.splitApk) Text("Split APK: base + tutti gli split, installazione in un'unica sessione",
                                         fontSize = 11.sp, color = Color(0xFFF9A825), fontWeight = FontWeight.Bold)
                                 }
-                                if (app.splitApk) IconButton(onClick = {
+                                if (app.splitApk) SuiteIconButton(onClick = {
                                     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW,
                                         android.net.Uri.parse("https://play.google.com/store/apps/details?id=${app.packageName}"))) }
                                 }) { Icon(Icons.Filled.ShoppingCart, "Apri nel Play Store") }
@@ -1637,7 +1667,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = {
+                    SuiteTextButton(onClick = {
                         val selected = apps.filter { it.packageName in chosen }
                         showApps = false
                         if (selected.isEmpty()) vm.message = "Nessuna app selezionata"
@@ -1645,7 +1675,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                             vm.message = "Nessuna rete Wi-Fi rilevata"
                     }) { Text("Invia selezionate") }
                 },
-                dismissButton = { TextButton(onClick = { showApps = false }) { Text("Annulla") } },
+                dismissButton = { SuiteTextButton(onClick = { showApps = false }) { Text("Annulla") } },
             )
         }
         }
@@ -1665,7 +1695,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                     else "○ Non attivo",
                     fontWeight = FontWeight.Bold,
                 )
-                Button(
+                SuiteButton(
                     onClick = {
                         if (vpnRunning) {
                             ctx.startService(Intent(ctx, AdBlockVpnService::class.java)
@@ -1709,15 +1739,15 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                 OutlinedTextField(customDomain, { customDomain = it }, Modifier.fillMaxWidth(),
                     label = { Text("Dominio personalizzato, es. ads.example.com") }, singleLine = true)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { vm.addCustomBlockedDomain(customDomain); customDomain = "" }, Modifier.weight(1f)) { Text("Blocca dominio") }
-                    OutlinedButton(onClick = { vm.addCustomAllowedDomain(customDomain); customDomain = "" }, Modifier.weight(1f)) { Text("Consenti dominio") }
+                    SuiteButton(onClick = { vm.addCustomBlockedDomain(customDomain); customDomain = "" }, Modifier.weight(1f)) { Text("Blocca dominio") }
+                    SuiteOutlinedButton(onClick = { vm.addCustomAllowedDomain(customDomain); customDomain = "" }, Modifier.weight(1f)) { Text("Consenti dominio") }
                 }
                 if (vm.customBlockedDomains.isNotEmpty()) {
                     Text("Domini bloccati da te", fontWeight = FontWeight.Bold)
                     vm.customBlockedDomains.forEach { d ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(d, Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = 13.sp)
-                            IconButton(onClick = { vm.removeCustomBlockedDomain(d) }) { Icon(Icons.Filled.Delete, "Rimuovi filtro") }
+                            SuiteIconButton(onClick = { vm.removeCustomBlockedDomain(d) }) { Icon(Icons.Filled.Delete, "Rimuovi filtro") }
                         }
                     }
                 }
@@ -1726,7 +1756,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                     vm.customAllowedDomains.forEach { d ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(d, Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = 13.sp)
-                            IconButton(onClick = { vm.removeCustomAllowedDomain(d) }) { Icon(Icons.Filled.Delete, "Rimuovi eccezione") }
+                            SuiteIconButton(onClick = { vm.removeCustomAllowedDomain(d) }) { Icon(Icons.Filled.Delete, "Rimuovi eccezione") }
                         }
                     }
                 }
@@ -1737,7 +1767,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Servizi pubblicitari nel sistema", style = MaterialTheme.typography.titleMedium)
                 Text("Apri la scansione filtrata su telemetria/pubblicità e usa la selezione intelligente prudente.")
-                Button(onClick = { vm.catFilter = Category.TELEMETRY; goScan() }, modifier = Modifier.fillMaxWidth()) {
+                SuiteButton(onClick = { vm.catFilter = Category.TELEMETRY; goScan() }, modifier = Modifier.fillMaxWidth()) {
                     Text("Cerca servizi pubblicitari da rimuovere")
                 }
             }
@@ -1753,29 +1783,29 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                         Text("⚠ Registro errori", style = MaterialTheme.typography.titleMedium)
                         errorLog.takeLast(8).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = {
+                            SuiteButton(onClick = {
                                 val clipboard = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("GuidedDebloat errori",
                                     com.example.guideddebloat.AppLog.text()))
                                 vm.message = "Registro errori copiato: incollalo in chat"
                             }, Modifier.weight(1f)) { Text("Copia registro") }
-                            OutlinedButton(onClick = { com.example.guideddebloat.AppLog.clear() },
+                            SuiteOutlinedButton(onClick = { com.example.guideddebloat.AppLog.clear() },
                                 Modifier.weight(1f)) { Text("Cancella") }
                         }
                     }
                 }
             }
             Text("Strumenti esterni", style = MaterialTheme.typography.titleMedium)
-                OutlinedButton(onClick = { openUrl("https://github.com/AdAway/AdAway/releases") }, Modifier.fillMaxWidth()) {
+                SuiteOutlinedButton(onClick = { openUrl("https://github.com/AdAway/AdAway/releases") }, Modifier.fillMaxWidth()) {
                     Text("Scarica AdAway (GitHub ufficiale)")
                 }
-                OutlinedButton(onClick = { openUrl("https://f-droid.org/packages/org.adaway/") }, Modifier.fillMaxWidth()) {
+                SuiteOutlinedButton(onClick = { openUrl("https://f-droid.org/packages/org.adaway/") }, Modifier.fillMaxWidth()) {
                     Text("AdAway su F-Droid")
                 }
-                OutlinedButton(onClick = { openUrl("https://adguard-dns.io/it/public-dns.html") }, Modifier.fillMaxWidth()) {
+                SuiteOutlinedButton(onClick = { openUrl("https://adguard-dns.io/it/public-dns.html") }, Modifier.fillMaxWidth()) {
                     Text("AdGuard DNS pubblico")
                 }
-                OutlinedButton(onClick = { openUrl("https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation") }, Modifier.fillMaxWidth()) {
+                SuiteOutlinedButton(onClick = { openUrl("https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation") }, Modifier.fillMaxWidth()) {
                     Text("Database UAD-NG su GitHub")
                 }
                 Text(

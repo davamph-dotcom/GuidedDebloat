@@ -85,6 +85,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val glassMode: Boolean get() = background != BackgroundStyle.MINIMALE
     var animatedBackground by mutableStateOf(prefs.getBoolean("animated_bg", true))
         private set
+    // SuiteMotion: chiavi motion_enabled/motion_style sulle stesse prefs
+    // "cfg", default animazioni ON + Fluido (taratura approvata AppStyler
+    // v1.0.2 / CasaLibera v2.0.2). Nessuna preferenza esistente toccata.
+    var motionEnabled by mutableStateOf(
+        prefs.getBoolean(SuiteMotionPrefs.KEY_ENABLED, true))
+        private set
+    var motionStyle by mutableStateOf(
+        SuiteMotionPrefs.styleFromName(prefs.getString(SuiteMotionPrefs.KEY_STYLE, null)))
+        private set
     var allowShoppingAds by mutableStateOf(AdBlockFilters.allowShoppingAds(app)); private set
     var blockDoubleClick by mutableStateOf(AdBlockFilters.blockDoubleClick(app)); private set
     var blockTracking by mutableStateOf(AdBlockFilters.blockTracking(app)); private set
@@ -140,6 +149,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun updateAnimatedBackground(enabled: Boolean) {
         animatedBackground = enabled; prefs.edit().putBoolean("animated_bg", enabled).apply()
+    }
+    fun updateMotionEnabled(enabled: Boolean) {
+        motionEnabled = enabled
+        prefs.edit().putBoolean(SuiteMotionPrefs.KEY_ENABLED, enabled).apply()
+        com.example.guideddebloat.AppLog.info("Aspetto", "Animazioni interfaccia: $enabled")
+    }
+    fun updateMotionStyle(style: MotionStyle) {
+        motionStyle = style
+        prefs.edit().putString(SuiteMotionPrefs.KEY_STYLE, style.name).apply()
+        com.example.guideddebloat.AppLog.info("Aspetto", "Stile animazioni: ${style.label}")
     }
     fun adviceFor(pkg: InstalledPkg): PackageAdvice = PackageAdvisor.analyze(pkg, device.brand)
     fun smartSelect() {

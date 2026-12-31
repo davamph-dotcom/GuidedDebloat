@@ -318,7 +318,7 @@ fun SuiteUpdateCardFor(
             }
             progress?.let { LinearProgressIndicator(progress = { it }, Modifier.fillMaxWidth()) }
             if (downloaded == null) {
-                OutlinedButton(
+                SuiteOutlinedButton(
                     enabled = !busy,
                     onClick = {
                         busy = true; confirmMobile = false
@@ -361,14 +361,14 @@ fun SuiteUpdateCardFor(
                 m.available && m.versionCode > installed.longVersionCode &&
                 m.packageName == targetPackage && downloaded == null
             ) {
-                Button(
+                SuiteButton(
                     enabled = !busy,
                     onClick = {
                         if (!isWifi(ctx) && !confirmMobile) {
                             confirmMobile = true
                             status = "Non sei in Wi-Fi: il download può consumare dati " +
                                 "mobili. Premi di nuovo per scaricare comunque."
-                            return@Button
+                            return@SuiteButton
                         }
                         busy = true; progress = 0f
                         status = "Download e verifica SHA-256/firma…"
@@ -396,7 +396,7 @@ fun SuiteUpdateCardFor(
                 }
             }
             downloaded?.let { file ->
-                Button(onClick = { launchInstall(ctx, file, onMessage) }) {
+                SuiteButton(onClick = { launchInstall(ctx, file, onMessage) }) {
                     Text("Installa aggiornamento", maxLines = 1, softWrap = false)
                 }
             }

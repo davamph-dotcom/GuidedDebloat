@@ -73,7 +73,8 @@ import kotlin.math.sin
 @Composable
 private fun SuiteCard(content: @Composable () -> Unit) {
     Card(
-        Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp),
+        // SuiteMotion: espansione a molla quando il contenuto cambia.
+        Modifier.fillMaxWidth().suiteExpand(), shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) { Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() } }
 }
@@ -98,7 +99,7 @@ fun AppearanceStep(vm: MainViewModel) {
                             else MaterialTheme.colorScheme.outlineVariant,
                             RoundedCornerShape(20.dp),
                         )
-                        .clickable { vm.updateBackground(style) }
+                        .suiteClickable { vm.updateBackground(style) }
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -142,10 +143,49 @@ fun AppearanceStep(vm: MainViewModel) {
             }
         }
         SuiteCard {
+            Text("Animazioni interfaccia", style = MaterialTheme.typography.titleLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Movimento a molla SuiteMotion",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Text(
+                        "Pulsanti, sezioni e schermate. Mai sulle righe delle " +
+                            "liste pacchetti o sul progresso: sfondo e " +
+                            "transizioni si fermano durante scansione, " +
+                            "debloat e trasferimento.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = vm.motionEnabled,
+                    onCheckedChange = { vm.updateMotionEnabled(it) },
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MotionStyle.entries.forEach { style ->
+                    SuiteFilterChip(
+                        selected = vm.motionStyle == style,
+                        onClick = { vm.updateMotionStyle(style) },
+                        label = { Text(style.label, maxLines = 1, softWrap = false) },
+                        modifier = Modifier.weight(1f),
+                        enabled = vm.motionEnabled,
+                    )
+                }
+            }
+            Text(
+                vm.motionStyle.desc,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        SuiteCard {
             Text("Tema", style = MaterialTheme.typography.titleLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 ThemeMode.entries.forEach { mode ->
-                    FilterChip(
+                    SuiteFilterChip(
                         selected = vm.themeMode == mode,
                         onClick = { vm.updateThemeMode(mode) },
                         label = { Text(mode.label, maxLines = 1, softWrap = false) },
@@ -163,7 +203,7 @@ fun AppearanceStep(vm: MainViewModel) {
             AppPalette.entries.chunked(3).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     row.forEach { palette ->
-                        FilterChip(
+                        SuiteFilterChip(
                             selected = vm.palette == palette,
                             onClick = { vm.updatePalette(palette) },
                             label = { Text(palette.label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
@@ -219,7 +259,7 @@ private fun SuiteAppsCard(vm: MainViewModel) {
                     )
                 }
                 if (installed[app.pkg] == true) {
-                    Button(onClick = {
+                    SuiteButton(onClick = {
                         val intent = ctx.packageManager.getLaunchIntentForPackage(app.pkg)
                         if (intent != null) {
                             AppLog.info("Suite", "Apro ${app.name}")
@@ -268,7 +308,7 @@ private fun LogCard(vm: MainViewModel) {
     SuiteCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Log tecnico", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            OutlinedButton(onClick = {
+            SuiteOutlinedButton(onClick = {
                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("GuidedDebloat log", AppLog.text()))
                 vm.message = "Log copiato"
@@ -286,7 +326,7 @@ private fun LogCard(vm: MainViewModel) {
             )
         }
         if (entries.isNotEmpty()) {
-            OutlinedButton(onClick = { AppLog.clear() }) {
+            SuiteOutlinedButton(onClick = { AppLog.clear() }) {
                 Text("Svuota log", maxLines = 1, softWrap = false)
             }
         }

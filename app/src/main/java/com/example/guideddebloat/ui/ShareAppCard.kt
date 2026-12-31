@@ -113,7 +113,7 @@ fun ShareAppCard(vm: MainViewModel) {
                 preparing -> Text("Preparazione APK base + split e verifica SHA-256…")
                 item == null -> {
                     Text("APK non pronto.", color = MaterialTheme.colorScheme.error)
-                    OutlinedButton(onClick = { prepare() }, Modifier.fillMaxWidth()) {
+                    SuiteOutlinedButton(onClick = { prepare() }, Modifier.fillMaxWidth()) {
                         Text("Riprova preparazione")
                     }
                 }
@@ -133,13 +133,13 @@ fun ShareAppCard(vm: MainViewModel) {
                         "SHA-256 pacchetto: ${item.packageSha256.take(16)}…${item.packageSha256.takeLast(8)}",
                         fontFamily = FontFamily.Monospace, fontSize = 12.sp,
                     )
-                    TextButton(onClick = {
+                    SuiteTextButton(onClick = {
                         val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("SHA-256 GuidedDebloat", item.packageSha256))
                         vm.message = "SHA-256 copiato"
                     }) { Text("Copia SHA-256 completo") }
 
-                    Button(
+                    SuiteButton(
                         onClick = {
                             runCatching { ctx.startActivity(ShareAppManager.shareChooserIntent(ctx, item)) }
                                 .onFailure { vm.message = "Nessuna app di condivisione disponibile: ${it.message}" }
@@ -152,7 +152,7 @@ fun ShareAppCard(vm: MainViewModel) {
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
+                        SuiteOutlinedButton(
                             onClick = {
                                 if (Build.VERSION.SDK_INT < 29 &&
                                     ContextCompat.checkSelfPermission(ctx, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
@@ -162,7 +162,7 @@ fun ShareAppCard(vm: MainViewModel) {
                             },
                             Modifier.weight(1f), enabled = !busy,
                         ) { Text(if (busy) "Salvataggio…" else "Salva in Download") }
-                        OutlinedButton(
+                        SuiteOutlinedButton(
                             onClick = {
                                 if (qrUrl != null) ShareAppManager.stopQrServer()
                                 else scope.launch {
@@ -210,7 +210,7 @@ fun ShareAppCard(vm: MainViewModel) {
                             )
                             qrBitmap?.let { Image(it.asImageBitmap(), "QR installazione GuidedDebloat", Modifier.size(240.dp)) }
                             if (downloads > 0) Text("Download completati: $downloads", fontWeight = FontWeight.Bold)
-                            OutlinedButton(onClick = {
+                            SuiteOutlinedButton(onClick = {
                                 scope.launch {
                                     runCatching {
                                         withContext(Dispatchers.IO) { ShareAppManager.startQrServer(ctx, item) }

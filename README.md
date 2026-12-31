@@ -5,7 +5,8 @@ Schema proprio alternativo: array JSON di {id, brand, category, safety, descript
 
 ## Pubblicazione GitHub
 
-- Versione corrente: **7.7.5**
+- Versione corrente: **7.8.1**
 - Storico delle versioni: [CHANGELOG.md](CHANGELOG.md)
 - Licenza: [GPL-3.0](LICENSE). Chi riusa o modifica il codice deve mantenere il progetto open source secondo i termini della licenza.
 - La chiave di firma e le sue password non sono incluse: per compilare una release occorre configurare una propria firma in `keystore.properties` (file escluso da Git).
+- Alcuni asset binari non sono inclusi nello snapshot sorgente: vedi [ASSETS.md](ASSETS.md).

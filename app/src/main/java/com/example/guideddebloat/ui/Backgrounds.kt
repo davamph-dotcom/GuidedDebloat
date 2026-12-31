@@ -88,38 +88,54 @@ private fun MinimaleBackground(dark: Boolean) {
 @Composable
 private fun CerchiBackground(dark: Boolean, animate: Boolean) {
     val tints = backgroundTints(dark)
-    Box(
-        Modifier.fillMaxSize().background(
+    // SuiteMotion anti-laggata: stato letto solo in fase di disegno
+    // (Canvas), niente recomposition ne' blur ricalcolato a ogni frame.
+    val driftState: androidx.compose.runtime.State<Float>
+    val drift2State: androidx.compose.runtime.State<Float>
+    if (animate) {
+        val transition = rememberInfiniteTransition(label = "sfondo")
+        driftState = transition.animateFloat(
+            0f, 1f, infiniteRepeatable(tween(9000), RepeatMode.Reverse), label = "drift")
+        drift2State = transition.animateFloat(
+            1f, 0f, infiniteRepeatable(tween(12000), RepeatMode.Reverse), label = "drift2")
+    } else {
+        driftState = remember { mutableFloatStateOf(0.35f) }
+        drift2State = remember { mutableFloatStateOf(0.6f) }
+    }
+    Canvas(Modifier.fillMaxSize()) {
+        val drift = driftState.value
+        val drift2 = drift2State.value
+        drawRect(
             Brush.linearGradient(
                 if (dark) listOf(Color(0xFF0D1526), Color(0xFF221335), Color(0xFF0B2A26))
                 else listOf(Color(0xFFDCE9FF), Color(0xFFF3E8FF), Color(0xFFDFF7EE))
             )
         )
-    ) {
-        val drift: Float
-        val drift2: Float
-        if (animate) {
-            val transition = rememberInfiniteTransition(label = "sfondo")
-            val d by transition.animateFloat(
-                0f, 1f, infiniteRepeatable(tween(9000), RepeatMode.Reverse), label = "drift")
-            val d2 by transition.animateFloat(
-                1f, 0f, infiniteRepeatable(tween(12000), RepeatMode.Reverse), label = "drift2")
-            drift = d; drift2 = d2
-        } else {
-            drift = 0.35f; drift2 = 0.6f
+        fun glow(cx: Float, cy: Float, r: Float, color: Color, alpha: Float) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(color.copy(alpha = alpha), Color.Transparent),
+                    center = Offset(cx, cy), radius = r,
+                ),
+                radius = r, center = Offset(cx, cy),
+            )
         }
-        Box(Modifier.size((320 + drift * 50).dp)
-            .offset(x = (-100 + drift * 70).dp, y = (20 + drift2 * 90).dp)
-            .clip(CircleShape)
-            .background(tints[0].copy(alpha = 0.42f)).blur(70.dp))
-        Box(Modifier.size((360 + drift2 * 60).dp).align(Alignment.CenterEnd)
-            .offset(x = (140 - drift * 80).dp, y = (-110 + drift * 100).dp)
-            .clip(CircleShape)
-            .background(tints[1].copy(alpha = 0.38f)).blur(80.dp))
-        Box(Modifier.size((340 + drift * 45).dp).align(Alignment.BottomStart)
-            .offset(x = (-120 + drift2 * 80).dp, y = (140 - drift * 90).dp)
-            .clip(CircleShape)
-            .background(tints[2].copy(alpha = 0.38f)).blur(80.dp))
+        val unit = minOf(size.width, size.height)
+        glow(
+            size.width * (0.08f + drift * 0.10f),
+            size.height * (0.16f + drift2 * 0.12f),
+            unit * (0.55f + drift * 0.08f), tints[0], 0.42f,
+        )
+        glow(
+            size.width * (0.96f - drift * 0.10f),
+            size.height * (0.42f + drift2 * 0.10f),
+            unit * (0.60f + drift2 * 0.08f), tints[1], 0.38f,
+        )
+        glow(
+            size.width * (0.14f + drift2 * 0.10f),
+            size.height * (0.94f - drift * 0.10f),
+            unit * (0.58f + drift * 0.07f), tints[2], 0.38f,
+        )
     }
 }
 

@@ -289,7 +289,7 @@ private fun CategoryActionButton(
         fontScale > 1.15f -> 12.sp
         else -> 13.sp
     }
-    OutlinedButton(
+    SuiteOutlinedButton(
         onClick = onClick,
         modifier = modifier.heightIn(min = 68.dp),
         enabled = enabled,
@@ -514,17 +514,17 @@ fun FileTransferSection(
                     style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (role == "invia") {
-                        Button(onClick = { role = "invia" }, Modifier.weight(1f)) {
+                        SuiteButton(onClick = { role = "invia" }, Modifier.weight(1f)) {
                             Icon(Icons.Filled.Upload, "Invia"); Spacer(Modifier.width(6.dp)); Text("Invia", maxLines = 1, softWrap = false)
                         }
-                        OutlinedButton(onClick = { role = "ricevi" }, Modifier.weight(1f)) {
+                        SuiteOutlinedButton(onClick = { role = "ricevi" }, Modifier.weight(1f)) {
                             Icon(Icons.Filled.Download, "Ricevi"); Spacer(Modifier.width(6.dp)); Text("Ricevi", maxLines = 1, softWrap = false)
                         }
                     } else {
-                        OutlinedButton(onClick = { role = "invia" }, Modifier.weight(1f)) {
+                        SuiteOutlinedButton(onClick = { role = "invia" }, Modifier.weight(1f)) {
                             Icon(Icons.Filled.Upload, "Invia"); Spacer(Modifier.width(6.dp)); Text("Invia", maxLines = 1, softWrap = false)
                         }
-                        Button(onClick = { role = "ricevi" }, Modifier.weight(1f)) {
+                        SuiteButton(onClick = { role = "ricevi" }, Modifier.weight(1f)) {
                             Icon(Icons.Filled.Download, "Ricevi"); Spacer(Modifier.width(6.dp)); Text("Ricevi", maxLines = 1, softWrap = false)
                         }
                     }
@@ -548,7 +548,7 @@ fun FileTransferSection(
                                 Text(error, Modifier.weight(1f),
                                     color = MaterialTheme.colorScheme.onErrorContainer,
                                     style = MaterialTheme.typography.bodySmall)
-                                TextButton(onClick = { pickerError = null }) { Text("Chiudi") }
+                                SuiteTextButton(onClick = { pickerError = null }) { Text("Chiudi") }
                             }
                         }
                     }
@@ -601,7 +601,7 @@ fun FileTransferSection(
                                 Text(LocalTransfer.formatSize(file.size),
                                     style = MaterialTheme.typography.bodySmall)
                             }
-                            IconButton(onClick = { FileTransferSelection.remove(file) }) {
+                            SuiteIconButton(onClick = { FileTransferSelection.remove(file) }) {
                                 Icon(Icons.Filled.Delete, "Rimuovi ${file.name}")
                             }
                         }
@@ -611,7 +611,7 @@ fun FileTransferSection(
                             style = MaterialTheme.typography.bodySmall)
                     }
                     if (selected.isNotEmpty()) {
-                        OutlinedButton(onClick = { FileTransferSelection.clear() },
+                        SuiteOutlinedButton(onClick = { FileTransferSelection.clear() },
                             Modifier.fillMaxWidth()) { Text("Svuota selezione", maxLines = 1, softWrap = false) }
                     }
                 }
@@ -623,7 +623,7 @@ fun FileTransferSection(
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("2 · Collega l'altro telefono", fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleMedium)
-                    Button(onClick = {
+                    SuiteButton(onClick = {
                         if (prepareSend()) onMessage(
                             "Pronto sulla stessa Wi-Fi: sull'altro telefono apri Trasferimento file → Ricevi, oppure inquadra il QR")
                     }, Modifier.fillMaxWidth(), enabled = selected.isNotEmpty()) {
@@ -649,7 +649,7 @@ fun FileTransferSection(
                         "collegamento è pronto. Il trasferimento parte appena l'altro " +
                         "telefono si collega, con progresso su entrambi.",
                         style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton(onClick = {
+                    SuiteOutlinedButton(onClick = {
                         if (nearbyOk()) {
                             WifiDirect.init(ctx); WifiDirect.discover()
                             onMessage("Ricerca dispositivi Wi-Fi Direct: sul TV Box/telefono ricevente apri Trasferimento file → Ricevi → Attendi invio Wi-Fi Direct")
@@ -664,7 +664,7 @@ fun FileTransferSection(
                             style = MaterialTheme.typography.bodySmall)
                     }
                     wifiPeers.forEach { peer ->
-                        Button(onClick = {
+                        SuiteButton(onClick = {
                             if (selected.isEmpty()) {
                                 onMessage("Scegli prima almeno un file da inviare")
                             } else if (nearbyOk() && prepareSend()) {
@@ -692,7 +692,7 @@ fun FileTransferSection(
                         "scaricare ogni file o tutto in un unico ZIP, con ripresa se il " +
                         "download si interrompe. Codice valido 30 minuti.",
                         style = MaterialTheme.typography.bodySmall)
-                    Button(onClick = {
+                    SuiteButton(onClick = {
                         if (selected.isEmpty()) onMessage("Scegli prima almeno un file da inviare al TV Box")
                         else {
                             val address = TvBoxServer.start(ctx, selected, "GuidedDebloat")
@@ -754,7 +754,7 @@ fun FileTransferSection(
                                 Modifier.fillMaxWidth().height(10.dp))
                         }
                         tvProgressLabel?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        OutlinedButton(onClick = { TvBoxServer.stop(); onMessage("Pagina TV Box fermata") },
+                        SuiteOutlinedButton(onClick = { TvBoxServer.stop(); onMessage("Pagina TV Box fermata") },
                             Modifier.fillMaxWidth()) {
                             Text("Ferma pagina TV Box", maxLines = 1, softWrap = false)
                         }
@@ -779,7 +779,7 @@ fun FileTransferSection(
                         "telefono rilevato, inquadra il QR, oppure collegati via Wi-Fi Direct.",
                         style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
+                        SuiteButton(onClick = {
                             val options = GmsBarcodeScannerOptions.Builder()
                                 .setBarcodeFormats(Barcode.FORMAT_QR_CODE).enableAutoZoom().build()
                             GmsBarcodeScanning.getClient(ctx, options).startScan()
@@ -816,7 +816,7 @@ fun FileTransferSection(
                             Icon(Icons.Filled.QrCodeScanner, "Inquadra QR")
                             Spacer(Modifier.width(4.dp)); Text("Inquadra QR", maxLines = 1, softWrap = false)
                         }
-                        OutlinedButton(onClick = {
+                        SuiteOutlinedButton(onClick = {
                             LanDiscovery.clearSuppression("ricerca manuale file")
                             LanDiscovery.listen(reason = "ricerca manuale file")
                         }, Modifier.weight(1f), enabled = !searching && !busy) {
@@ -826,14 +826,14 @@ fun FileTransferSection(
                     foundPhones.filter { phone ->
                         phone.identityKeys.none { it in suppressed }
                     }.forEach { phone ->
-                        OutlinedButton(onClick = {
+                        SuiteOutlinedButton(onClick = {
                             LanDiscovery.markConnected(phone)
                             LocalTransfer.downloadInApp(ctx, phone.url, useWifiDirect = false)
                         }, Modifier.fillMaxWidth(), enabled = !busy) {
                             Text("📱 ${phone.name} · ricevi i file")
                         }
                     }
-                    Button(onClick = {
+                    SuiteButton(onClick = {
                         if (nearbyOk()) {
                             waitingDirect = true; autoStartedUrl = null
                             WifiDirect.init(ctx); WifiDirect.discover()
@@ -846,10 +846,10 @@ fun FileTransferSection(
                             maxLines = 1, softWrap = false)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = {
+                        SuiteOutlinedButton(onClick = {
                             if (nearbyOk()) { WifiDirect.init(ctx); WifiDirect.discover() }
                         }, Modifier.weight(1f)) { Text("Cerca Wi-Fi Direct", maxLines = 1, softWrap = false) }
-                        OutlinedButton(onClick = {
+                        SuiteOutlinedButton(onClick = {
                             val address = LocalTransfer.startReceive(ctx)
                             onMessage(if (address != null)
                                 "Ricezione pronta: l'altro telefono può inquadrare il QR qui sotto o caricare dal browser"
@@ -857,7 +857,7 @@ fun FileTransferSection(
                         }, Modifier.weight(1f)) { Text("Ricevi via QR/browser", maxLines = 1, softWrap = false) }
                     }
                     wifiPeers.forEach { peer ->
-                        OutlinedButton(onClick = {
+                        SuiteOutlinedButton(onClick = {
                             waitingDirect = true; autoStartedUrl = null
                             LanDiscovery.listen(seconds = 180, reason = "collegamento Wi-Fi Direct ricevente", restart = true)
                             WifiDirect.connect(peer, WifiBand.AUTO)
@@ -907,9 +907,9 @@ fun FileTransferSection(
                         Modifier.fillMaxWidth().height(10.dp))
                     progressLabel?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { LocalTransfer.cancelDownload(true) },
+                        SuiteOutlinedButton(onClick = { LocalTransfer.cancelDownload(true) },
                             Modifier.weight(1f)) { Text("Interrompi", maxLines = 1, softWrap = false) }
-                        OutlinedButton(onClick = { LocalTransfer.restartDownload(ctx) },
+                        SuiteOutlinedButton(onClick = { LocalTransfer.restartDownload(ctx) },
                             Modifier.weight(1f)) { Text("Riprendi/Riavvia", maxLines = 1, softWrap = false) }
                     }
                     Text("Se il collegamento cade, la ripresa riparte dal byte raggiunto " +
@@ -918,7 +918,7 @@ fun FileTransferSection(
                 }
             }
         }
-        OutlinedButton(onClick = {
+        SuiteOutlinedButton(onClick = {
             LocalTransfer.cancelDownload(true); TvBoxServer.stop()
             WifiDirect.disconnect(); WifiDirect.unregister(ctx); LocalHotspot.stop()
             onMessage("Connessione file chiusa")
@@ -954,7 +954,7 @@ fun FileTransferSection(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                SuiteTextButton(onClick = {
                     val chosenApps = apps.filter { it.packageName in chosen }
                     showApps = false
                     if (chosenApps.isEmpty()) onMessage("Nessuna app selezionata")
@@ -967,7 +967,7 @@ fun FileTransferSection(
                     }
                 }) { Text("Aggiungi alla selezione") }
             },
-            dismissButton = { TextButton(onClick = { showApps = false }) { Text("Annulla") } },
+            dismissButton = { SuiteTextButton(onClick = { showApps = false }) { Text("Annulla") } },
         )
     }
 }
