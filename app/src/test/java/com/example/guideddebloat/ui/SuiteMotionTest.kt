@@ -115,6 +115,11 @@ class SuiteMotionTest {
         assertEquals(620f, fluido.releaseSpring.stiffness, 0.0001f)
     }
 
+    @Test fun initialScreenProgressSettled() {
+        // Prima schermata assestata: nessuna traslazione/taglio.
+        assertEquals(0f, SuiteMotion.INITIAL_SCREEN_PROGRESS, 0.0001f)
+    }
+
     @Test fun tokensCachedAndWarmUpIdempotent() {
         SuiteMotion.warmUp()
         SuiteMotion.warmUp()

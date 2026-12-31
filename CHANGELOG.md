@@ -1,5 +1,10 @@
 # Changelog
 
+## [7.8.2] - 2026-12-31
+
+- Corretta regressione SuiteMotion all'apertura: la prima schermata restava traslata a destra e tagliata fuori schermo (progresso transizione iniziale 1 invece di 0). Ora nasce assestata; animazioni al cambio sezione invariate.
+- Test di regressione aggiunto. Stessa firma, aggiornamento diretto con dati conservati.
+
 ## [7.8.1] - 2026-12-31
 
 - Nuova icona launcher della suite (artwork glossy navy approvato: telefono, scudo con spunta e scopa luminosa), integrata come icona adattiva a tutto campo; simbolo interamente visibile con maschere tonda, squircle e quadrata.
