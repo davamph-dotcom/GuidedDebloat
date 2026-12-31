@@ -12,7 +12,9 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -83,7 +85,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import java.text.DateFormat
 import java.util.Date
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun App(vm: MainViewModel) {
     val shizuku by ShizukuManager.state.collectAsState()
@@ -93,10 +95,18 @@ fun App(vm: MainViewModel) {
     // Suite v7.1: Aspetto fuori dalla navigazione, ingranaggio flottante
     // in basso a destra (come TrascriviLibera). Ricorda la scheda di partenza.
     var showAppearance by rememberSaveable { mutableStateOf(false) }
+    var showQuickPanel by remember { mutableStateOf(false) }
     var appearanceFrom by rememberSaveable(key = "appearance_from_v2") { mutableIntStateOf(0) }
     var showExit by remember { mutableStateOf(false) }
     val snack = remember { SnackbarHostState() }
     val ctx = LocalContext.current
+    val hintPrefs = remember { ctx.getSharedPreferences("cfg", 0) }
+    var quickHintSeen by remember {
+        mutableStateOf(hintPrefs.getBoolean(QuickPanelLogic.HINT_KEY, false)) }
+    fun dismissQuickHint() {
+        quickHintSeen = true
+        hintPrefs.edit().putBoolean(QuickPanelLogic.HINT_KEY, true).apply()
+    }
     val dark = isDarkTheme(vm.themeMode)
     val transferRunning by LocalTransfer.running.collectAsState()
     val tabNames = listOf("Home", "Debloat", "File", "Dati", "Utility")
@@ -125,6 +135,10 @@ fun App(vm: MainViewModel) {
     // corso). Dialog e dettaglio pacchetto si chiudono da soli prima.
     BackHandler {
         when {
+            showQuickPanel -> {
+                AppLog.info("Back", "Chiudo pannello rapido, sezione intatta")
+                showQuickPanel = false
+            }
             showExit -> {
                 AppLog.info("Back", "Chiudo conferma uscita")
                 showExit = false
@@ -492,18 +506,29 @@ fun App(vm: MainViewModel) {
                 androidx.compose.foundation.interaction.MutableInteractionSource()
             }
             Surface(
-                onClick = {
-                    appearanceFrom = tab
-                    showAppearance = true
-                    AppLog.info("Aspetto", "Aperto da ingranaggio (da ${tabNames[tab]})")
-                },
                 modifier = Modifier.align(Alignment.BottomEnd)
                     .padding(WindowInsets.systemBars.asPaddingValues())
                     .padding(end = 18.dp, bottom = bottomBarDp + 24.dp)
                     .size(64.dp)
                     // SuiteMotion: pressione a molla, posizione invariata.
-                    .suitePressScale(gearInteraction, small = true),
-                interactionSource = gearInteraction,
+                    // Tocco singolo: Aspetto. Pressione lunga: pannello
+                    // rapido sopra la sezione corrente.
+                    .suitePressScale(gearInteraction, small = true)
+                    .combinedClickable(
+                        interactionSource = gearInteraction,
+                        indication = null,
+                        onClick = {
+                            appearanceFrom = tab
+                            showAppearance = true
+                            AppLog.info("Aspetto", "Aperto da ingranaggio (da ${tabNames[tab]})")
+                        },
+                        onLongClick = {
+                            dismissQuickHint()
+                            showQuickPanel = true
+                            AppLog.info("Aspetto", "Pannello rapido da pressione lunga (da ${tabNames[tab]})")
+                        },
+                        onLongClickLabel = "Apri pannello rapido",
+                    ),
                 shape = RoundedCornerShape(22.dp),
                 color = gearSurface,
                 contentColor = if (gearSurface.luminance() > 0.45f)
@@ -518,7 +543,48 @@ fun App(vm: MainViewModel) {
                         modifier = Modifier.size(30.dp))
                 }
             }
+            if (!showQuickPanel &&
+                QuickPanelLogic.shouldShowHint(quickHintSeen)) {
+                Row(
+                    Modifier.align(Alignment.BottomEnd)
+                        .padding(WindowInsets.systemBars.asPaddingValues())
+                        .padding(end = 18.dp, bottom = bottomBarDp + 96.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme
+                            .surfaceContainerHigh.copy(alpha = 0.95f))
+                        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Tieni premuto: pannello rapido",
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1, softWrap = false)
+                    SuiteIconButton(onClick = { dismissQuickHint() }) {
+                        Icon(Icons.Filled.Close,
+                            contentDescription = "Chiudi suggerimento",
+                            modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
         }
+        // Pannello rapido sopra la sezione corrente: cambi immediati,
+        // scansione/debloat/trasferimento e sezione intatti.
+        QuickPanelSheet(
+            visible = showQuickPanel && !showAppearance,
+            themeMode = vm.themeMode,
+            onThemeMode = { vm.updateThemeMode(it) },
+            motionEnabled = vm.motionEnabled,
+            onMotionEnabled = { vm.updateMotionEnabled(it) },
+            motionStyle = vm.motionStyle,
+            onMotionStyle = { vm.updateMotionStyle(it) },
+            background = vm.background,
+            onBackground = { vm.updateBackground(it) },
+            onOpenAppearance = {
+                showQuickPanel = false
+                appearanceFrom = tab
+                showAppearance = true
+            },
+            onDismiss = { showQuickPanel = false },
+        )
     }
     }
 
