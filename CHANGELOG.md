@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.9.0] - 2027-01-02
+
+- Interfaccia "Cosa vuoi fare?" (piano UI suite, una app alla volta): menu in testa con stato sempre visibile (attività, Shizuku, app mostrate/selezionate, probabile adware/pubblicità, AdBlock) e una sezione alla volta: App, Pubblicità / Adware, Utility, Trasferisci. Prima schermata App (debloat guidato Stato/Scansione/Esecuzione/Cronologia); niente barra inferiore, contenuto fino alla navbar di sistema e ingranaggio Aspetto sollevato sopra gli insets.
+- Pubblicità / Adware diventa sezione dedicata: stessa scansione, stessa lista e stessa selezione di App > Scansione, filtrata sui segnali adware e in ordine di rischio, senza toccare il filtro categoria di App. Trasferisci riunisce Passaggio dati e File e cavo USB (prima schede Dati e File). La vecchia Home era solo navigazione: ora è il menu in testa.
+- Stato in memoria cambiando sezione: scroll di ogni sezione, ricerca/filtri/selezione, modo Invia/Ricevi, banda Wi-Fi, dominio personalizzato e ruolo Trasferimento file non si azzerano. Etichette intere (chip a capo interi a carattere grande), Indietro coerente: Aspetto torna alla sezione di partenza, sezione non principale torna ad App, sotto-scheda App torna a Stato.
+- Nessuna funzione rimossa: debloat Shizuku/ADB, scansione pubblicità/adware, AdBlock e filtri, Condividi app, passaggio dati, trasferimento file, cavo USB e TV Box invariati. Stessa firma, aggiornamento diretto con dati conservati.
+
 ## [7.8.3] - 2026-12-31
 
 - Pannello rapido: pressione lunga sull'ingranaggio flottante apre tema Chiaro/Scuro/Sistema, animazioni on/off con preset Morbido/Fluido/Vivace e i quattro sfondi con anteprima, con effetto immediato restando sulla sezione corrente. Chiusura con tocco fuori, trascino in giù o Indietro; pulsante "Apri Aspetto completo", suggerimento una tantum, tocco singolo invariato verso Aspetto.

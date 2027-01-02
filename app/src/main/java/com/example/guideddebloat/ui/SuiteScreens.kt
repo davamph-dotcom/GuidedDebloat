@@ -99,9 +99,10 @@ private fun SuiteCard(content: @Composable () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppearanceStep(vm: MainViewModel) {
+fun AppearanceStep(vm: MainViewModel, scrollState: androidx.compose.foundation.ScrollState) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().verticalScroll(scrollState)
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 108.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         SuiteCard {

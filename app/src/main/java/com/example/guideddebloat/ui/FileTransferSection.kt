@@ -314,11 +314,12 @@ private fun wifiPeerStatusLabel(peer: WifiP2pDevice): String = when (peer.status
 @Composable
 fun FileTransferSection(
     onMessage: (String) -> Unit,
+    roleState: androidx.compose.runtime.MutableState<String>,
     cableContent: @Composable () -> Unit,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var role by remember { mutableStateOf("invia") }
+    var role by roleState
     var busyPicking by remember { mutableStateOf(false) }
     var pickerError by remember { mutableStateOf<String?>(null) }
     var showApps by remember { mutableStateOf(false) }

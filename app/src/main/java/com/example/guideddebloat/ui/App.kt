@@ -51,6 +51,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.guideddebloat.data.*
@@ -61,8 +62,6 @@ import com.example.guideddebloat.ui.theme.isDarkTheme
 import com.example.guideddebloat.ui.theme.AppPalette
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import com.example.guideddebloat.vpn.AdBlockVpnService
 import com.example.guideddebloat.transfer.LocalTransfer
 import com.example.guideddebloat.transfer.MigrationHelper
@@ -85,18 +84,103 @@ import com.google.zxing.qrcode.QRCodeWriter
 import java.text.DateFormat
 import java.util.Date
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+/**
+ * Sezioni v7.9.0 (piano UI suite, una app alla volta, come
+ * CasaLibera/SuiteLibera/VoceLibera/VideoLibera/AudioLibera/
+ * FotoLibera/KaraokeLibera/TrascriviLibera): menu "Cosa vuoi fare?"
+ * in testa con stato sempre visibile e una sezione alla volta.
+ * App è la prima schermata (azione principale: debloat guidato
+ * Stato/Scansione/Esecuzione/Cronologia, come prima); Pubblicità /
+ * Adware promuove in sezione la scansione adware già esistente in
+ * Scansione; Utility è la sezione esistente (Condividi app, AdBlock,
+ * filtri, strumenti); Trasferisci riunisce Passaggio dati e
+ * Trasferimento file/cavo USB, prima schede Dati e File. Aspetto
+ * resta sull'ingranaggio flottante. Nessuna funzione rimossa: la
+ * vecchia Home era solo navigazione, ora è il menu in testa.
+ */
+internal enum class GuidedSection(val label: String) {
+    APP("App"), PUBBLICITA("Pubblicità / Adware"),
+    UTILITY("Utility"), TRASFERISCI("Trasferisci"),
+}
+
+/** Sezione principale: prima schermata e destinazione di Indietro. */
+internal fun guidedPrimarySection(): GuidedSection = GuidedSection.APP
+
+/** Descrizione breve della sezione aperta, sotto "Cosa vuoi fare?". */
+internal fun guidedSectionHint(section: GuidedSection): String =
+    when (section) {
+        GuidedSection.APP -> "App: debloat guidato senza root, " +
+            "Stato, Scansione, Esecuzione e Cronologia con ripristino."
+        GuidedSection.PUBBLICITA -> "Pubblicità / Adware: app con " +
+            "SDK pubblicitari o accessi rischiosi, motivi e punteggio, " +
+            "in ordine di rischio. Niente selezionato in automatico."
+        GuidedSection.UTILITY -> "Utility: Condividi GuidedDebloat, " +
+            "AdBlock e filtri, servizi pubblicitari e strumenti esterni."
+        GuidedSection.TRASFERISCI -> "Trasferisci: passaggio dati " +
+            "telefono ↔ telefono, file scelti da te e cavo USB, " +
+            "anche verso TV Box senza app."
+    }
+
+/** Attività corrente per la riga di stato in testa (pura, testata). */
+internal fun guidedActivityLabel(
+    shizukuLabel: String,
+    scanning: Boolean, scanPercent: Int,
+    running: Boolean, transferRunning: Boolean,
+    adBlockRunning: Boolean,
+): String = when {
+    running -> "● Debloat in corso"
+    scanning -> "Scansione app in corso… $scanPercent%"
+    transferRunning -> "● Trasferimento in corso"
+    adBlockRunning -> "Shizuku: $shizukuLabel · AdBlock attivo"
+    else -> "Shizuku: $shizukuLabel"
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun App(vm: MainViewModel) {
     val shizuku by ShizukuManager.state.collectAsState()
-    var tab by rememberSaveable(key = "category_tab_v2") { mutableIntStateOf(0) }
+    var sectionName by rememberSaveable(key = "guided_section_v79") {
+        mutableStateOf(GuidedSection.APP.name) }
+    val section = GuidedSection.entries
+        .firstOrNull { it.name == sectionName } ?: GuidedSection.APP
+    fun goSection(target: GuidedSection) {
+        if (section != target) {
+            AppLog.info("Nav", "${section.label} -> ${target.label}")
+            sectionName = target.name
+        }
+    }
     var debloatStep by rememberSaveable { mutableIntStateOf(0) }
+    // Trasferisci: 0 = Passaggio dati, 1 = File e cavo USB.
+    var transferStep by rememberSaveable { mutableIntStateOf(0) }
+    // Stato in memoria cambiando sezione (v7.9.0): scroll di ogni
+    // sezione e campi in digitazione vivono nella radice, mai
+    // azzerati dal cambio sezione. Ricerca, filtri, selezione e
+    // URL database stanno già nel ViewModel.
+    val statusScroll = rememberScrollState()
+    val scanListState = rememberLazyListState()
+    val adwareListState = rememberLazyListState()
+    val historyListState = rememberLazyListState()
+    val utilityScroll = rememberScrollState()
+    val datiScroll = rememberScrollState()
+    val fileScroll = rememberScrollState()
+    val appearanceScroll = rememberScrollState()
+    val transferModeState = rememberSaveable(key = "dati_mode") {
+        mutableStateOf("ricevi") }
+    val wifiBandState = rememberSaveable(key = "dati_wifi_band") {
+        mutableStateOf(WifiBand.AUTO.name) }
+    val customDomainState = rememberSaveable(key = "utility_custom_domain") {
+        mutableStateOf("") }
+    val fileRoleState = rememberSaveable(key = "file_role") {
+        mutableStateOf("invia") }
     var confirm by remember { mutableStateOf(false) }
     // Suite v7.1: Aspetto fuori dalla navigazione, ingranaggio flottante
     // in basso a destra (come TrascriviLibera). Ricorda la scheda di partenza.
     var showAppearance by rememberSaveable { mutableStateOf(false) }
     var showQuickPanel by remember { mutableStateOf(false) }
-    var appearanceFrom by rememberSaveable(key = "appearance_from_v2") { mutableIntStateOf(0) }
+    var appearanceFromName by rememberSaveable(key = "appearance_from_v79") {
+        mutableStateOf(GuidedSection.APP.name) }
+    val appearanceFrom = GuidedSection.entries
+        .firstOrNull { it.name == appearanceFromName } ?: GuidedSection.APP
     var showExit by remember { mutableStateOf(false) }
     val snack = remember { SnackbarHostState() }
     val ctx = LocalContext.current
@@ -109,10 +193,14 @@ fun App(vm: MainViewModel) {
     }
     val dark = isDarkTheme(vm.themeMode)
     val transferRunning by LocalTransfer.running.collectAsState()
-    val tabNames = listOf("Home", "Debloat", "File", "Dati", "Utility")
+    val adBlockRunning by AdBlockVpnService.running.collectAsState()
     val fileOpenRequests by FileTransferInbox.openRequests.collectAsState()
     LaunchedEffect(fileOpenRequests) {
-        if (fileOpenRequests > 0) { showAppearance = false; tab = 2 }
+        if (fileOpenRequests > 0) {
+            showAppearance = false
+            transferStep = 1
+            sectionName = GuidedSection.TRASFERISCI.name
+        }
     }
     val critical = vm.running || transferRunning || vm.downloadingShizuku
 
@@ -130,8 +218,9 @@ fun App(vm: MainViewModel) {
     }
 
     // Gesture/tasto Indietro coerente con la suite: Aspetto torna alla
-    // scheda di partenza; scheda non principale torna a Stato; da Stato
-    // chiede conferma uscita (con avviso se un'operazione critica è in
+    // sezione di partenza; sezione non principale torna ad App; in
+    // App da una sotto-scheda torna a Stato; da App/Stato chiede
+    // conferma uscita (con avviso se un'operazione critica è in
     // corso). Dialog e dettaglio pacchetto si chiudono da soli prima.
     BackHandler {
         when {
@@ -148,16 +237,20 @@ fun App(vm: MainViewModel) {
                 confirm = false
             }
             showAppearance -> {
-                AppLog.info("Back", "Aspetto -> ${tabNames[appearanceFrom]}")
+                AppLog.info("Back", "Aspetto -> ${appearanceFrom.label}")
                 showAppearance = false
-                tab = appearanceFrom
+                sectionName = appearanceFrom.name
             }
-            tab != 0 -> {
-                AppLog.info("Back", "${tabNames[tab]} -> Home")
-                tab = 0
+            section != guidedPrimarySection() -> {
+                AppLog.info("Back", "${section.label} -> App")
+                sectionName = guidedPrimarySection().name
+            }
+            debloatStep != 0 -> {
+                AppLog.info("Back", "App sotto-scheda $debloatStep -> Stato")
+                debloatStep = 0
             }
             else -> {
-                AppLog.info("Back", "Da Home: chiedo conferma uscita " +
+                AppLog.info("Back", "Da App: chiedo conferma uscita " +
                     "(debloat=${vm.running}, trasferimento=$transferRunning, download=${vm.downloadingShizuku})")
                 showExit = true
             }
@@ -221,98 +314,140 @@ fun App(vm: MainViewModel) {
                 !vm.scanning && !transferRunning && !compact,
         )
         val gearVisible = !compact && !showAppearance
-        var bottomBarHeightPx by remember { mutableStateOf(0) }
-        val density = LocalDensity.current
         Scaffold(
             containerColor = Color.Transparent,
+            // Intestazione v7.9.0 (piano UI suite): titolo, stato
+            // sempre visibile e menu "Cosa vuoi fare?" con una
+            // sezione alla volta. Niente barra inferiore: il
+            // contenuto scorre fino alla navbar di sistema, con
+            // ingranaggio sollevato sopra gli insets. In Aspetto
+            // restano titolo e Indietro, come prima.
             topBar = {
-                Column {
-                    TopAppBar(
-                        title = {
-                            Column {
-                                Text(
-                                    if (showAppearance) "Aspetto" else "Guided Debloat",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1, softWrap = false,
-                                )
-                                Text(
-                                    if (showAppearance) "Sfondo, tema, colori e le tue app"
-                                    else when (tab) {
-                                        1 -> "Debloat guidato senza root"
-                                        2 -> "Solo i file che scegli tu"
-                                        3 -> "Passaggio dati telefono ↔ telefono"
-                                        4 -> "AdBlock, condivisione app e strumenti"
-                                        else -> "Debloat, file, dati e utility in ordine"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1, softWrap = false,
-                                )
-                            }
-                        },
-                        navigationIcon = {
-                            if (showAppearance) {
-                                SuiteIconButton(onClick = {
-                                    AppLog.info("Back", "Aspetto chiuso con Indietro -> ${tabNames[appearanceFrom]}")
-                                    showAppearance = false
-                                    tab = appearanceFrom
-                                }) {
-                                    Icon(
-                                        Icons.Filled.ArrowBack, contentDescription = "Indietro",
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = if (vm.glassMode) (if (dark) Color.Black.copy(alpha = 0.42f) else Color.White.copy(alpha = 0.58f))
-                            else MaterialTheme.colorScheme.primaryContainer,
-                            titleContentColor = MaterialTheme.colorScheme.onSurface,
-                        ),
-                    )
-                    if (vm.glassMode) Box(
-                        Modifier.fillMaxWidth().height(28.dp).background(
-                            Brush.verticalGradient(listOf((if (dark) Color.Black else Color.White).copy(alpha = 0.42f), Color.Transparent))
+                Column(
+                    Modifier.fillMaxWidth()
+                        .background(
+                            if (vm.glassMode)
+                                (if (dark) Color.Black else Color.White)
+                                    .copy(alpha = 0.42f)
+                            else MaterialTheme.colorScheme.primaryContainer
                         )
-                    )
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (showAppearance) {
+                            SuiteIconButton(onClick = {
+                                AppLog.info("Back", "Aspetto chiuso con Indietro -> ${appearanceFrom.label}")
+                                showAppearance = false
+                                sectionName = appearanceFrom.name
+                            }) {
+                                Icon(
+                                    Icons.Filled.ArrowBack, contentDescription = "Indietro",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (showAppearance) "Aspetto" else "Guided Debloat",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1, softWrap = false,
+                            )
+                            // Stato sempre visibile in testa: attività,
+                            // Shizuku, app mostrate/selezionate, adware
+                            // e AdBlock, qualunque sezione sia aperta.
+                            Text(
+                                if (showAppearance)
+                                    "Sfondo, tema, colori e le tue app"
+                                else guidedActivityLabel(
+                                    shizukuLabel = when (shizuku) {
+                                        State.READY -> "collegato"
+                                        State.NO_PERMISSION -> "permesso mancante"
+                                        State.NOT_RUNNING -> "non in esecuzione"
+                                        State.NOT_INSTALLED -> "non installato"
+                                    },
+                                    scanning = vm.scanning,
+                                    scanPercent = (vm.scanProgress * 100).toInt(),
+                                    running = vm.running,
+                                    transferRunning = transferRunning,
+                                    adBlockRunning = adBlockRunning,
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1, softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (!showAppearance) Text(
+                                "${vm.device.model} · ${vm.packages.size} app mostrate · " +
+                                    "${vm.selected.size} selezionate · " +
+                                    "probabile adware ${vm.scanStats.adwareProbable} · " +
+                                    "pubblicità ${vm.scanStats.adwareAds} · " +
+                                    "AdBlock " + if (adBlockRunning) "attivo" else "spento",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (!showAppearance) {
+                        Text(
+                            "Cosa vuoi fare?",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1, softWrap = false,
+                        )
+                        // Chip interi in FlowRow: a carattere grande
+                        // vanno a capo interi, etichette mai spezzate
+                        // a metà parola.
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            GuidedSection.entries.forEach { sec ->
+                                SuiteFilterChip(
+                                    selected = section == sec,
+                                    onClick = { goSection(sec) },
+                                    leadingIcon = {
+                                        Icon(
+                                            when (sec) {
+                                                GuidedSection.APP ->
+                                                    Icons.Filled.Apps
+                                                GuidedSection.PUBBLICITA ->
+                                                    Icons.Filled.Campaign
+                                                GuidedSection.UTILITY ->
+                                                    Icons.Filled.Build
+                                                GuidedSection.TRASFERISCI ->
+                                                    Icons.Filled.Upload
+                                            },
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    label = {
+                                        Text(sec.label, maxLines = 1,
+                                            softWrap = false)
+                                    },
+                                )
+                            }
+                        }
+                        if (!compact) Text(
+                            guidedSectionHint(section),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             },
             snackbarHost = { SnackbarHost(snack) },
-            bottomBar = {
-                if (!showAppearance) Column(
-                    Modifier.onSizeChanged { bottomBarHeightPx = it.height }
-                ) {
-                    // SuiteMotion: indicatore pillola che scorre, si
-                    // allunga e si assesta a molla tra le cinque sezioni;
-                    // etichette intere, icone e ordine invariati.
-                    SuiteTabBar(
-                        items = listOf(0, 1, 2, 3, 4),
-                        selected = tab,
-                        label = { tabNames[it] },
-                        icon = {
-                            when (it) {
-                                1 -> Icons.Filled.Search
-                                2 -> Icons.Filled.Folder
-                                3 -> Icons.Filled.Upload
-                                4 -> Icons.Filled.Build
-                                else -> Icons.Filled.Home
-                            }
-                        },
-                        onSelect = { i ->
-                            if (tab != i) AppLog.info("Nav", "${tabNames[tab]} -> ${tabNames[i]}")
-                            tab = i
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                            .windowInsetsPadding(WindowInsets.navigationBars),
-                    )
-                }
-            },
         ) { pad ->
-            // v7.2 (feedback Davide): nessuna zona riservata in basso.
-            // Il contenuto scorre per tutta l'altezza fino alla barra di
-            // navigazione, visibile dietro/intorno all'ingranaggio overlay;
-            // solo padding trasparente di fine scroll nelle liste (108dp).
+            // Nessuna zona riservata in basso (v7.2, feedback Davide):
+            // il contenuto scorre per tutta l'altezza fino alla navbar
+            // di sistema, visibile dietro/intorno all'ingranaggio
+            // overlay; solo padding trasparente di fine scroll nelle
+            // liste (108dp).
             Box(Modifier.padding(pad).fillMaxSize()) {
               // Transizione SuiteMotion tra sezioni, sotto-schede Debloat
               // e Aspetto; ferma durante scansione/debloat/trasferimento,
@@ -324,164 +459,208 @@ fun App(vm: MainViewModel) {
                 SuiteScreenTransition(
                     screenKey = when {
                         showAppearance -> 99
-                        tab == 1 -> 10 + debloatStep
-                        else -> tab * 10
+                        section == GuidedSection.APP -> 10 + debloatStep
+                        section == GuidedSection.PUBBLICITA -> 20
+                        section == GuidedSection.UTILITY -> 30
+                        else -> 40 + transferStep
                     },
                 ) {
                 when {
-                    showAppearance -> AppearanceStep(vm)
-                    tab == 0 -> Column(
-                        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 108.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Cosa vuoi fare?", style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold)
-                        listOf(
-                            Triple(1, "Debloat",
-                                "Stato, scansione, esecuzione e cronologia: rimozione guidata senza root."),
-                            Triple(2, "Trasferimento file",
-                                "Solo file, cartelle, media, documenti o APK scelti da te, anche da Condividi."),
-                            Triple(3, "Passaggio dati",
-                                "Foto, video, contatti, applicazioni e documenti tra telefoni."),
-                            Triple(4, "Utility",
-                                "Condividi GuidedDebloat, AdBlock, filtri e strumenti esterni."),
-                        ).forEach { (target, title, description) ->
-                            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                                Column(Modifier.padding(18.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(title, style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.Bold)
-                                    Text(description, style = MaterialTheme.typography.bodySmall)
-                                    SuiteButton(onClick = { tab = target }, Modifier.fillMaxWidth()) {
-                                        Text("Apri $title")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    tab == 1 -> Column(Modifier.fillMaxSize()) {
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    showAppearance -> AppearanceStep(vm, appearanceScroll)
+                    section == GuidedSection.APP -> Column(Modifier.fillMaxSize()) {
+                        // Sotto-schede esistenti del debloat, una alla
+                        // volta; etichette intere, a capo intere a
+                        // carattere grande.
+                        FlowRow(
+                            Modifier.fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             listOf("Stato", "Scansione", "Esecuzione", "Cronologia")
                                 .forEachIndexed { i, label ->
                                     if (debloatStep == i) {
-                                        SuiteButton(onClick = { debloatStep = i }) { Text(label) }
+                                        SuiteButton(onClick = { debloatStep = i }) {
+                                            Text(label, maxLines = 1, softWrap = false)
+                                        }
                                     } else {
-                                        SuiteOutlinedButton(onClick = { debloatStep = i }) { Text(label) }
+                                        SuiteOutlinedButton(onClick = { debloatStep = i }) {
+                                            Text(label, maxLines = 1, softWrap = false)
+                                        }
                                     }
                                 }
                         }
                         Box(Modifier.weight(1f)) {
                             when (debloatStep) {
-                                0 -> StatusStep(vm, shizuku)
-                                1 -> ScanStep(vm) { debloatStep = 2 }
+                                0 -> StatusStep(vm, shizuku, statusScroll)
+                                1 -> ScanStep(
+                                    vm, listState = scanListState,
+                                    onShowAdware = {
+                                        goSection(GuidedSection.PUBBLICITA)
+                                    },
+                                ) { debloatStep = 2 }
                                 2 -> RunStep(vm, shizuku) { confirm = true }
-                                else -> HistoryStep(vm, shizuku)
+                                else -> HistoryStep(vm, shizuku, historyListState)
                             }
                         }
                     }
-                    tab == 2 -> Column(
-                        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 108.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        FileTransferSection(onMessage = { vm.message = it }) {
-                            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                                Column(Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    val usbStatus by UsbTransfer.status.collectAsState()
-                                    val usbProgress by UsbTransfer.progress.collectAsState()
-                                    val usbProgressLabel by UsbTransfer.progressLabel.collectAsState()
-                                    val usbLog by UsbTransfer.log.collectAsState()
-                                    val usbRunning by UsbTransfer.running.collectAsState()
-                                    val cableDevices by UsbTransfer.cableDevices.collectAsState()
-                                    val wifiProgress by LocalTransfer.progress.collectAsState()
-                                    val wifiProgressLabel by LocalTransfer.progressLabel.collectAsState()
-                                    val wifiLinkStatus by LocalTransfer.linkStatus.collectAsState()
-                                    val wifiBusy = transferRunning || LocalTransfer.sessionOpen
-                                    LaunchedEffect(Unit) { UsbTransfer.refreshDevices(ctx) }
-                                    Text("Cavo USB", fontWeight = FontWeight.Bold)
-                                    Text("Sezione autonoma: importa da sola dal telefono collegato, " +
-                                        "oppure aggiungi il cavo a un trasferimento Wi-Fi già collegato " +
-                                        "per lavorare in turbo senza interromperlo. Collega i telefoni " +
-                                        "con cavo USB/OTG e sull'altro scegli «Trasferimento file» (MTP); " +
-                                        "i file arrivano in Download/GuidedDebloat/USB.",
-                                        style = MaterialTheme.typography.bodySmall)
-                                    if (wifiBusy) {
-                                        Text("✔ Collegato tramite Wi-Fi: la sessione resta attiva " +
-                                            "mentre usi il cavo.", fontWeight = FontWeight.Bold,
-                                            style = MaterialTheme.typography.bodySmall)
-                                        wifiLinkStatus?.let {
-                                            Text(it, style = MaterialTheme.typography.bodySmall)
-                                        }
-                                        if (transferRunning || wifiProgress > 0f) {
-                                            Text("Canale Wi-Fi", fontWeight = FontWeight.Bold)
-                                            ExpressiveProgress(wifiProgress, wifiProgressLabel)
+                    // Pubblicità / Adware: stessa scansione e stessa
+                    // lista di App > Scansione, filtrata sui segnali
+                    // adware e in ordine di rischio; selezione ed
+                    // Esecuzione condivise, nessuna copia dei dati.
+                    section == GuidedSection.PUBBLICITA -> ScanStep(
+                        vm, listState = adwareListState, adwareOnly = true,
+                    ) {
+                        sectionName = GuidedSection.APP.name
+                        debloatStep = 2
+                    }
+                    section == GuidedSection.UTILITY -> key("utility") {
+                        UtilityStep(
+                            vm, section = "utility",
+                            goFile = {
+                                transferStep = 1
+                                goSection(GuidedSection.TRASFERISCI)
+                            },
+                            scrollState = utilityScroll,
+                            transferModeState = transferModeState,
+                            wifiBandState = wifiBandState,
+                            customDomainState = customDomainState,
+                        ) {
+                            sectionName = GuidedSection.APP.name
+                            debloatStep = 1
+                        }
+                    }
+                    // Trasferisci: Passaggio dati e File/cavo USB,
+                    // prima schede Dati e File, una alla volta.
+                    else -> Column(Modifier.fillMaxSize()) {
+                        FlowRow(
+                            Modifier.fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf("Passaggio dati", "File e cavo USB")
+                                .forEachIndexed { i, label ->
+                                    if (transferStep == i) {
+                                        SuiteButton(onClick = { transferStep = i }) {
+                                            Text(label, maxLines = 1, softWrap = false)
                                         }
                                     } else {
-                                        Text("Nessun trasferimento Wi-Fi attivo: il cavo funziona " +
-                                            "comunque da solo. Per il turbo collega prima i telefoni " +
-                                            "da File o Dati, poi torna qui.",
-                                            style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    if (cableDevices.isEmpty()) {
-                                        Text("Cavo USB: nessun dispositivo rilevato. Collega il cavo OTG " +
-                                            "e scegli «Trasferimento file» sull'altro telefono.",
-                                            style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    cableDevices.forEach { info ->
-                                        Text("Dispositivo collegato: ${info.name}" +
-                                            (info.manufacturer?.let { " · $it" } ?: ""),
-                                            fontWeight = FontWeight.Bold,
-                                            style = MaterialTheme.typography.bodySmall)
-                                        Text("MTP: ${if (info.mtp) "sì" else "no"} · " +
-                                            "Debug USB: ${if (info.adb) "sì" else "no"} · " +
-                                            "Interfacce ${info.interfacesLabel}",
-                                            style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        SuiteOutlinedButton(onClick = { UsbTransfer.refreshDevices(ctx) },
-                                            Modifier.weight(1f)) {
-                                            Text("Cerca USB", maxLines = 1, softWrap = false)
-                                        }
-                                        SuiteButton(onClick = { UsbTransfer.importFromFirstDevice(ctx) },
-                                            Modifier.weight(1f), enabled = !usbRunning) {
-                                            Text(if (usbRunning) "Importazione…" else "Importa via cavo",
-                                                maxLines = 1, softWrap = false)
+                                        SuiteOutlinedButton(onClick = { transferStep = i }) {
+                                            Text(label, maxLines = 1, softWrap = false)
                                         }
                                     }
-                                    if (wifiBusy && (usbRunning || usbProgress > 0f)) {
-                                        Text("Progresso combinato Wi-Fi + USB", fontWeight = FontWeight.Bold)
-                                        ExpressiveProgress(
-                                            ((wifiProgress + usbProgress) / 2f).coerceIn(0f, 1f),
-                                            "Wi-Fi ${(wifiProgress * 100).toInt()}% · " +
-                                                "USB ${(usbProgress * 100).toInt()}%")
-                                    }
-                                    usbStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                                    if (usbProgress > 0f) {
-                                        LinearProgressIndicator(
-                                            progress = { usbProgress.coerceIn(0f, 1f) },
-                                            Modifier.fillMaxWidth().height(10.dp))
-                                        usbProgressLabel?.let {
-                                            Text(it, style = MaterialTheme.typography.bodySmall)
+                                }
+                        }
+                        Box(Modifier.weight(1f)) {
+                            if (transferStep == 0) key("dati") {
+                                UtilityStep(
+                                    vm, section = "dati",
+                                    goFile = { transferStep = 1 },
+                                    scrollState = datiScroll,
+                                    transferModeState = transferModeState,
+                                    wifiBandState = wifiBandState,
+                                    customDomainState = customDomainState,
+                                ) {
+                                    sectionName = GuidedSection.APP.name
+                                    debloatStep = 1
+                                }
+                            }
+                            else Column(
+                                Modifier.fillMaxSize().verticalScroll(fileScroll)
+                                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 108.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                FileTransferSection(onMessage = { vm.message = it }, roleState = fileRoleState) {
+                                    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                                        Column(Modifier.padding(16.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            val usbStatus by UsbTransfer.status.collectAsState()
+                                            val usbProgress by UsbTransfer.progress.collectAsState()
+                                            val usbProgressLabel by UsbTransfer.progressLabel.collectAsState()
+                                            val usbLog by UsbTransfer.log.collectAsState()
+                                            val usbRunning by UsbTransfer.running.collectAsState()
+                                            val cableDevices by UsbTransfer.cableDevices.collectAsState()
+                                            val wifiProgress by LocalTransfer.progress.collectAsState()
+                                            val wifiProgressLabel by LocalTransfer.progressLabel.collectAsState()
+                                            val wifiLinkStatus by LocalTransfer.linkStatus.collectAsState()
+                                            val wifiBusy = transferRunning || LocalTransfer.sessionOpen
+                                            LaunchedEffect(Unit) { UsbTransfer.refreshDevices(ctx) }
+                                            Text("Cavo USB", fontWeight = FontWeight.Bold)
+                                            Text("Sezione autonoma: importa da sola dal telefono collegato, " +
+                                                "oppure aggiungi il cavo a un trasferimento Wi-Fi già collegato " +
+                                                "per lavorare in turbo senza interromperlo. Collega i telefoni " +
+                                                "con cavo USB/OTG e sull'altro scegli «Trasferimento file» (MTP); " +
+                                                "i file arrivano in Download/GuidedDebloat/USB.",
+                                                style = MaterialTheme.typography.bodySmall)
+                                            if (wifiBusy) {
+                                                Text("✔ Collegato tramite Wi-Fi: la sessione resta attiva " +
+                                                    "mentre usi il cavo.", fontWeight = FontWeight.Bold,
+                                                    style = MaterialTheme.typography.bodySmall)
+                                                wifiLinkStatus?.let {
+                                                    Text(it, style = MaterialTheme.typography.bodySmall)
+                                                }
+                                                if (transferRunning || wifiProgress > 0f) {
+                                                    Text("Canale Wi-Fi", fontWeight = FontWeight.Bold)
+                                                    ExpressiveProgress(wifiProgress, wifiProgressLabel)
+                                                }
+                                            } else {
+                                                Text("Nessun trasferimento Wi-Fi attivo: il cavo funziona " +
+                                                    "comunque da solo. Per il turbo collega prima i telefoni " +
+                                                    "da Trasferisci > Passaggio dati, poi torna qui.",
+                                                    style = MaterialTheme.typography.bodySmall)
+                                            }
+                                            if (cableDevices.isEmpty()) {
+                                                Text("Cavo USB: nessun dispositivo rilevato. Collega il cavo OTG " +
+                                                    "e scegli «Trasferimento file» sull'altro telefono.",
+                                                    style = MaterialTheme.typography.bodySmall)
+                                            }
+                                            cableDevices.forEach { info ->
+                                                Text("Dispositivo collegato: ${info.name}" +
+                                                    (info.manufacturer?.let { " · $it" } ?: ""),
+                                                    fontWeight = FontWeight.Bold,
+                                                    style = MaterialTheme.typography.bodySmall)
+                                                Text("MTP: ${if (info.mtp) "sì" else "no"} · " +
+                                                    "Debug USB: ${if (info.adb) "sì" else "no"} · " +
+                                                    "Interfacce ${info.interfacesLabel}",
+                                                    style = MaterialTheme.typography.bodySmall)
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                SuiteOutlinedButton(onClick = { UsbTransfer.refreshDevices(ctx) },
+                                                    Modifier.weight(1f)) {
+                                                    Text("Cerca USB", maxLines = 1, softWrap = false)
+                                                }
+                                                SuiteButton(onClick = { UsbTransfer.importFromFirstDevice(ctx) },
+                                                    Modifier.weight(1f), enabled = !usbRunning) {
+                                                    Text(if (usbRunning) "Importazione…" else "Importa via cavo",
+                                                        maxLines = 1, softWrap = false)
+                                                }
+                                            }
+                                            if (wifiBusy && (usbRunning || usbProgress > 0f)) {
+                                                Text("Progresso combinato Wi-Fi + USB", fontWeight = FontWeight.Bold)
+                                                ExpressiveProgress(
+                                                    ((wifiProgress + usbProgress) / 2f).coerceIn(0f, 1f),
+                                                    "Wi-Fi ${(wifiProgress * 100).toInt()}% · " +
+                                                        "USB ${(usbProgress * 100).toInt()}%")
+                                            }
+                                            usbStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                            if (usbProgress > 0f) {
+                                                LinearProgressIndicator(
+                                                    progress = { usbProgress.coerceIn(0f, 1f) },
+                                                    Modifier.fillMaxWidth().height(10.dp))
+                                                usbProgressLabel?.let {
+                                                    Text(it, style = MaterialTheme.typography.bodySmall)
+                                                }
+                                            }
+                                            usbLog.takeLast(4).forEach {
+                                                Text(it, style = MaterialTheme.typography.bodySmall)
+                                            }
                                         }
-                                    }
-                                    usbLog.takeLast(4).forEach {
-                                        Text(it, style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
                             }
                         }
-                    }
-                    tab == 3 -> key("dati") {
-                        UtilityStep(vm, section = "dati", goFile = { tab = 2 }) { tab = 1; debloatStep = 1 }
-                    }
-                    else -> key("utility") {
-                        UtilityStep(vm, section = "utility", goFile = { tab = 2 }) { tab = 1; debloatStep = 1 }
                     }
                 }
                 }
@@ -491,8 +670,8 @@ fun App(vm: MainViewModel) {
         // Ingranaggio flottante Aspetto (specifica definitiva suite,
         // TrascriviLibera v1.5 / All the Way Transfer v1.8): overlay sopra
         // il contenuto, QUADRATO 64dp angoli 22dp, ombra evidente 14dp,
-        // margini 18dp destra / 24dp sotto + insets, sopra la barra di
-        // navigazione. Frosted tinta accento Monet (seme palette, o
+        // margini 18dp destra / 24dp sotto + insets di sistema,
+        // sollevato sopra la navbar (niente barra inferiore). Frosted tinta accento Monet (seme palette, o
         // primary dynamic Material You con Sistema) mescolato 22% con la
         // superficie, opacita 90%, bordo 1dp accento 55%, icona 30dp,
         // contrasto icona per luminanza. Nascosto in Aspetto/compatta.
@@ -501,14 +680,13 @@ fun App(vm: MainViewModel) {
             val accent = if (vm.palette == AppPalette.DYNAMIC) scheme.primary else vm.palette.seed
             val gearSurface = lerp(accent, scheme.surfaceContainerHighest, 0.22f)
                 .copy(alpha = 0.90f)
-            val bottomBarDp = with(density) { bottomBarHeightPx.toDp() }
             val gearInteraction = remember {
                 androidx.compose.foundation.interaction.MutableInteractionSource()
             }
             Surface(
                 modifier = Modifier.align(Alignment.BottomEnd)
                     .padding(WindowInsets.systemBars.asPaddingValues())
-                    .padding(end = 18.dp, bottom = bottomBarDp + 24.dp)
+                    .padding(end = 18.dp, bottom = 24.dp)
                     .size(64.dp)
                     // SuiteMotion: pressione a molla, posizione invariata.
                     // Tocco singolo: Aspetto. Pressione lunga: pannello
@@ -518,14 +696,14 @@ fun App(vm: MainViewModel) {
                         interactionSource = gearInteraction,
                         indication = null,
                         onClick = {
-                            appearanceFrom = tab
+                            appearanceFromName = section.name
                             showAppearance = true
-                            AppLog.info("Aspetto", "Aperto da ingranaggio (da ${tabNames[tab]})")
+                            AppLog.info("Aspetto", "Aperto da ingranaggio (da ${section.label})")
                         },
                         onLongClick = {
                             dismissQuickHint()
                             showQuickPanel = true
-                            AppLog.info("Aspetto", "Pannello rapido da pressione lunga (da ${tabNames[tab]})")
+                            AppLog.info("Aspetto", "Pannello rapido da pressione lunga (da ${section.label})")
                         },
                         onLongClickLabel = "Apri pannello rapido",
                     ),
@@ -548,7 +726,7 @@ fun App(vm: MainViewModel) {
                 Row(
                     Modifier.align(Alignment.BottomEnd)
                         .padding(WindowInsets.systemBars.asPaddingValues())
-                        .padding(end = 18.dp, bottom = bottomBarDp + 96.dp)
+                        .padding(end = 18.dp, bottom = 96.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme
                             .surfaceContainerHigh.copy(alpha = 0.95f))
@@ -580,7 +758,7 @@ fun App(vm: MainViewModel) {
             onBackground = { vm.updateBackground(it) },
             onOpenAppearance = {
                 showQuickPanel = false
-                appearanceFrom = tab
+                appearanceFromName = section.name
                 showAppearance = true
             },
             onDismiss = { showQuickPanel = false },
@@ -628,7 +806,7 @@ fun App(vm: MainViewModel) {
 
 // ---------------- Step 1 ----------------
 @Composable
-fun StatusStep(vm: MainViewModel, s: State) {
+fun StatusStep(vm: MainViewModel, s: State, scrollState: androidx.compose.foundation.ScrollState) {
     val ctx = LocalContext.current
     val (color, text) = when (s) {
         State.READY -> Color(0xFF2E7D32) to "Collegato"
@@ -636,7 +814,7 @@ fun StatusStep(vm: MainViewModel, s: State) {
         State.NOT_RUNNING -> Color(0xFFC62828) to "Scollegato: Shizuku non in esecuzione"
         State.NOT_INSTALLED -> Color(0xFFC62828) to "Shizuku non installato"
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxSize().verticalScroll(scrollState)
         .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 108.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Step 1 · Controllo stato", style = MaterialTheme.typography.headlineMedium)
@@ -738,18 +916,27 @@ fun StatusStep(vm: MainViewModel, s: State) {
 // ---------------- Step 2 ----------------
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ScanStep(vm: MainViewModel, goRun: () -> Unit) {
-    val list = vm.visible()
+fun ScanStep(
+    vm: MainViewModel,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    adwareOnly: Boolean = false,
+    onShowAdware: () -> Unit = {},
+    goRun: () -> Unit,
+) {
+    val list = if (adwareOnly) vm.visibleAdware() else vm.visible()
     var inspected by remember { mutableStateOf<InstalledPkg?>(null) }
-    LazyColumn(Modifier.fillMaxSize(),
+    LazyColumn(Modifier.fillMaxSize(), state = listState,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 108.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Step 2 · Scansione e filtri", style = MaterialTheme.typography.headlineMedium)
-                OutlinedTextField(vm.dbUrl, { vm.dbUrl = it }, Modifier.fillMaxWidth(),
+                Text(
+                    if (adwareOnly) "Pubblicità / Adware"
+                    else "Step 2 · Scansione e filtri",
+                    style = MaterialTheme.typography.headlineMedium)
+                if (!adwareOnly) OutlinedTextField(vm.dbUrl, { vm.dbUrl = it }, Modifier.fillMaxWidth(),
                     label = { Text("URL database JSON (schema UAD-NG)") }, singleLine = true)
-                Card(
+                if (!adwareOnly) Card(
                     Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                 ) {
@@ -768,7 +955,8 @@ fun ScanStep(vm: MainViewModel, goRun: () -> Unit) {
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SuiteButton(onClick = { vm.updateDb() }) { Text("Aggiorna DB", maxLines = 1, softWrap = false) }
+                    if (!adwareOnly)
+                        SuiteButton(onClick = { vm.updateDb() }) { Text("Aggiorna DB", maxLines = 1, softWrap = false) }
                     if (vm.scanning) {
                         SuiteOutlinedButton(onClick = { vm.cancelScan() }) { Text("Annulla scansione", maxLines = 1, softWrap = false) }
                     } else {
@@ -791,7 +979,7 @@ fun ScanStep(vm: MainViewModel, goRun: () -> Unit) {
                             }
                     },
                 )
-                Card(
+                if (!adwareOnly) Card(
                     Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
                 ) {
@@ -831,18 +1019,22 @@ fun ScanStep(vm: MainViewModel, goRun: () -> Unit) {
                             "Analisi locale su tutte le app: SDK pubblicitari noti, overlay, accessibilità, " +
                                 "notifiche, amministratore dispositivo, installazione di altre app, origine " +
                                 "di installazione e app nascoste. Un SDK pubblicitario da solo non significa " +
-                                "malware: molti giochi legittimi hanno pubblicità. Tocca la categoria " +
-                                "Pubblicità / Adware per vedere i motivi app per app, in ordine di rischio. " +
+                                "malware: molti giochi legittimi hanno pubblicità. " +
+                                if (adwareOnly)
+                                    "Qui sotto i motivi app per app, in ordine di rischio. "
+                                else
+                                    "Apri la sezione Pubblicità / Adware per vedere i motivi app per app, in ordine di rischio. " +
                                 "Niente viene selezionato automaticamente: app installate da te e probabile " +
                                 "adware si scelgono una per una. La suite di Davide è esclusa.",
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        SuiteOutlinedButton(onClick = { vm.catFilter = Category.ADWARE }) {
-                            Text("Mostra Pubblicità / Adware", maxLines = 1, softWrap = false)
-                        }
+                        if (!adwareOnly)
+                            SuiteOutlinedButton(onClick = onShowAdware) {
+                                Text("Mostra Pubblicità / Adware", maxLines = 1, softWrap = false)
+                            }
                     }
                 }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!adwareOnly) LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     item {
                         SuiteFilterChip(vm.catFilter == null, { vm.catFilter = null },
                             { Text("Tutte (${vm.packages.size})") })
@@ -858,17 +1050,19 @@ fun ScanStep(vm: MainViewModel, goRun: () -> Unit) {
                             { Text("${s.label} (${vm.countFor(s)})") })
                     }
                 }
-                SuiteButton(onClick = { vm.smartSelect() }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Filled.AutoAwesome, null); Spacer(Modifier.width(8.dp))
-                    Text("Selezione intelligente prudente")
+                if (!adwareOnly) {
+                    SuiteButton(onClick = { vm.smartSelect() }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Filled.AutoAwesome, null); Spacer(Modifier.width(8.dp))
+                        Text("Selezione intelligente prudente")
+                    }
+                    Text(
+                        "Incrocia UAD-NG con segnali di rischio in nome, descrizione, categoria e brand. " +
+                            "Seleziona solo i pacchetti consigliati ed esclude componenti delicati o incerti.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
-                Text(
-                    "Incrocia UAD-NG con segnali di rischio in nome, descrizione, categoria e brand. " +
-                        "Seleziona solo i pacchetti consigliati ed esclude componenti delicati o incerti.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SuiteOutlinedButton(onClick = { vm.selectVisible() }) { Text("Seleziona visibili") }
+                    SuiteOutlinedButton(onClick = { vm.selectVisible(adwareOnly) }) { Text("Seleziona visibili") }
                     SuiteOutlinedButton(onClick = { vm.clearSelection() }) { Text("Nessuno") }
                 }
                 SuiteButton(onClick = goRun, enabled = vm.selected.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
@@ -885,7 +1079,10 @@ fun ScanStep(vm: MainViewModel, goRun: () -> Unit) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Nessun pacchetto con questi filtri", fontWeight = FontWeight.Bold)
                     Text(
-                        if (vm.catFilter == Category.GAMES)
+                        if (adwareOnly)
+                            "Nessuna app con segnali pubblicità/adware con questi filtri: " +
+                                "prova a cancellare la ricerca o tocca Riscansiona."
+                        else if (vm.catFilter == Category.GAMES)
                             "Nessun gioco attivo rilevato: controlla la ricerca, tocca Riscansiona " +
                                 "e verifica nel log i conteggi di scansione."
                         else "Prova a cancellare la ricerca o a scegliere un'altra categoria.",
@@ -1052,9 +1249,9 @@ fun RunStep(vm: MainViewModel, s: State, onStart: () -> Unit) {
 
 // ---------------- Step 4 ----------------
 @Composable
-fun HistoryStep(vm: MainViewModel, s: State) {
+fun HistoryStep(vm: MainViewModel, s: State, listState: androidx.compose.foundation.lazy.LazyListState) {
     val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
-    LazyColumn(Modifier.fillMaxSize(),
+    LazyColumn(Modifier.fillMaxSize(), state = listState,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 108.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Text("Step 4 · Cronologia e ripristino", style = MaterialTheme.typography.headlineMedium) }
@@ -1122,7 +1319,15 @@ fun ExpressiveProgress(progress: Float, label: String?) {
 
 // ---------------- Utility ----------------
 @Composable
-fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Unit = {}, goScan: () -> Unit) {
+fun UtilityStep(
+    vm: MainViewModel, section: String = "utility",
+    goFile: () -> Unit = {},
+    scrollState: androidx.compose.foundation.ScrollState,
+    transferModeState: androidx.compose.runtime.MutableState<String>,
+    wifiBandState: androidx.compose.runtime.MutableState<String>,
+    customDomainState: androidx.compose.runtime.MutableState<String>,
+    goScan: () -> Unit,
+) {
     val ctx = LocalContext.current
     // Nessuna chiusura al cambio di schermata interna: il trasferimento continua in
     // background tramite TransferService finché l'utente non preme "Interrompi" nell'app
@@ -1138,7 +1343,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
         runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
             .onFailure { vm.message = "Impossibile aprire il collegamento" }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+    Column(Modifier.fillMaxSize().verticalScroll(scrollState)
         .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 108.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(if (section == "dati") "Passaggio dati" else "Utility",
@@ -1229,7 +1434,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                         "niente pubblicità, niente cloud. Il browser resta solo come alternativa.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                var transferMode by remember { mutableStateOf("ricevi") }
+                var transferMode by transferModeState
                 var scannedUrl by remember { mutableStateOf<String?>(null) }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Card(modifier = Modifier.weight(1f), shape = RoundedCornerShape(24.dp),
@@ -1493,7 +1698,9 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                         }
                     }
                 }
-                var wifiBand by remember { mutableStateOf(WifiBand.AUTO) }
+                var wifiBandName by wifiBandState
+                val wifiBand = WifiBand.entries
+                    .firstOrNull { it.name == wifiBandName } ?: WifiBand.AUTO
                 Text("1 · Collega i telefoni (hotspot temporaneo)", fontWeight = FontWeight.Bold)
                 val hotspotStatus by LocalHotspot.status.collectAsState()
                 Text(hotspotStatus ?: "Hotspot temporaneo: non ancora creato. Tocca Invia per crearlo.",
@@ -1502,7 +1709,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                         MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     WifiBand.entries.forEach { band ->
-                        SuiteFilterChip(selected = wifiBand == band, onClick = { wifiBand = band },
+                        SuiteFilterChip(selected = wifiBand == band, onClick = { wifiBandName = band.name },
                             label = { Text(band.label) })
                     }
                 }
@@ -1581,7 +1788,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                 val usbStatus by UsbTransfer.status.collectAsState()
                 val usbLog by UsbTransfer.log.collectAsState()
                 Text("Cavo USB", fontWeight = FontWeight.Bold)
-                Text("Sezione autonoma nella scheda File: importa da sola via cavo, oppure aggiungi il cavo a questa sessione Wi-Fi per il turbo senza interromperla. Sull'altro telefono scegli «Trasferimento file» (MTP).",
+                Text("Sezione autonoma in Trasferisci > File e cavo USB: importa da sola via cavo, oppure aggiungi il cavo a questa sessione Wi-Fi per il turbo senza interromperla. Sull'altro telefono scegli «Trasferimento file» (MTP).",
                     style = MaterialTheme.typography.bodySmall)
                 SuiteOutlinedButton(onClick = { UsbTransfer.importFromFirstDevice(ctx) }, Modifier.fillMaxWidth()) {
                     Text("Importa via cavo USB (MTP)")
@@ -1589,7 +1796,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                 Text("Turbo Wi-Fi + USB", fontWeight = FontWeight.Bold)
                 Text(
                     if (transferBusy) "Il Wi-Fi è già collegato: aggiungendo il cavo, i due canali lavorano in parallelo e si dividono i file senza duplicati."
-                    else "Quando il Wi-Fi sarà collegato comparirà il pulsante «Velocizza con cavo USB». Nel frattempo il cavo funziona anche da solo dalla scheda File.",
+                    else "Quando il Wi-Fi sarà collegato comparirà il pulsante «Velocizza con cavo USB». Nel frattempo il cavo funziona anche da solo da Trasferisci > File e cavo USB.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 SuiteButton(onClick = { UsbTransfer.importFromFirstDevice(ctx) }, Modifier.fillMaxWidth()) {
@@ -1801,7 +2008,7 @@ fun UtilityStep(vm: MainViewModel, section: String = "utility", goFile: () -> Un
                     }
                     Switch(vm.blockTracking, { vm.updateBlockTracking(it) })
                 }
-                var customDomain by remember { mutableStateOf("") }
+                var customDomain by customDomainState
                 OutlinedTextField(customDomain, { customDomain = it }, Modifier.fillMaxWidth(),
                     label = { Text("Dominio personalizzato, es. ads.example.com") }, singleLine = true)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

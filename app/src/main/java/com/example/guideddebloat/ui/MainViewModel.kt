@@ -124,6 +124,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         else filtered
     }
 
+    /**
+     * Lista della sezione Pubblicità / Adware (v7.9.0): stesse app e
+     * stessa ricerca di Scansione, filtrate sui segnali adware e in
+     * ordine di rischio, senza toccare il filtro categoria di App.
+     */
+    fun visibleAdware(): List<InstalledPkg> {
+        val q = searchQuery.trim().lowercase()
+        return packages.filter {
+            it.adware.hasSignal &&
+                (safetyFilter == null || it.entry.safety == safetyFilter) &&
+                (q.isBlank() || q in it.label.lowercase() || q in it.entry.id.lowercase() ||
+                    q in it.entry.brand.lowercase() || q in it.entry.description.lowercase() ||
+                    q in it.adware.level.label.lowercase() ||
+                    it.adware.sdkNames.any { sdk -> q in sdk.lowercase() } ||
+                    it.adware.reasons.any { r -> q in r.lowercase() })
+        }.sortedWith(
+            compareByDescending<InstalledPkg> { it.adware.score }
+                .thenBy { it.label.lowercase() })
+    }
+
     fun countFor(category: Category): Int =
         if (category == Category.ADWARE) packages.count { it.adware.hasSignal }
         else packages.count { it.entry.category == category }
@@ -230,8 +250,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun toggle(id: String) { selected = if (id in selected) selected - id else selected + id }
-    fun selectVisible() {
-        val eligible = visible().filter {
+    fun selectVisible(fromAdware: Boolean = false) {
+        val eligible = (if (fromAdware) visibleAdware() else visible()).filter {
             it.isPreinstalled && it.enabled && it.adware.level != AdwareLevel.PROBABLE
         }
         selected = selected + eligible.map { it.entry.id }
